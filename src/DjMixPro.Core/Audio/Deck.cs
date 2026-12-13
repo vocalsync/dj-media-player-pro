@@ -16,7 +16,13 @@ public sealed class Deck
         Track = track;
         Clip = clip;
         _ts = new TimeStretcher(clip);
+        Trim = (float)(track.Analysis?.AutoGain ?? 1.0);
+        if (track.Analysis is { Bpm: > 0 } a)
+            _ts.SetBeatGrid(a.FirstBeat * AudioClip.SampleRate, a.BeatPeriod * AudioClip.SampleRate);
     }
+
+    /// <summary>Per-track gain trim (auto-gain from the analysed loudness).</summary>
+    public float Trim { get; set; } = 1f;
 
     public Track Track { get; }
     public TrackAnalysis Analysis => Track.Analysis!;
@@ -51,8 +57,9 @@ public sealed class Deck
             float l = tmpL[i], r = tmpR[i];
             l = _eqL.Process(l);
             r = _eqR.Process(r);
-            mixL[offset + i] += l * _gain;
-            mixR[offset + i] += r * _gain;
+            float g = _gain * Trim;
+            mixL[offset + i] += l * g;
+            mixR[offset + i] += r * g;
         }
     }
 }

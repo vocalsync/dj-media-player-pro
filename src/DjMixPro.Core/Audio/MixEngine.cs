@@ -59,7 +59,10 @@ public sealed class MixEngine : ISampleProvider
     private readonly float[] _mixL = new float[Block], _mixR = new float[Block];
     private readonly float[] _tmpL = new float[Block], _tmpR = new float[Block];
     private readonly double[] _posA = new double[Block];
-    private float _limiterGain = 1f;
+    private readonly Dsp.LookaheadLimiter _limiter = new(Sr);
+
+    /// <summary>Master output level before the limiter (headroom for overlapping tracks).</summary>
+    public float MasterGain { get; set; } = 0.9f;
 
     private List<Track> _queue = new();
     private int _index = -1;
@@ -258,12 +261,10 @@ public sealed class MixEngine : ISampleProvider
             ProcessBlock(n);
             for (int i = 0; i < n; i++)
             {
-                float l = _mixL[i], r = _mixR[i];
-                float peak = Math.Max(Math.Abs(l), Math.Abs(r)) * _limiterGain;
-                if (peak > 0.97f) _limiterGain = 0.97f / Math.Max(Math.Abs(l), Math.Abs(r));
-                else _limiterGain += (1f - _limiterGain) * 0.00005f;
-                buffer[offset + 2 * (done + i)] = l * _limiterGain;
-                buffer[offset + 2 * (done + i) + 1] = r * _limiterGain;
+                float l = _mixL[i] * MasterGain, r = _mixR[i] * MasterGain;
+                _limiter.Process(ref l, ref r);
+                buffer[offset + 2 * (done + i)] = l;
+                buffer[offset + 2 * (done + i) + 1] = r;
             }
             done += n;
         }
@@ -443,8 +444,9 @@ public sealed class MixEngine : ISampleProvider
                 break;
             case TransitionStyle.HarmonicMashup:
                 // Long overlap: both tracks fully audible in the middle, bass swapped half way.
-                b.Volume = (float)Math.Sin(HalfPi * Math.Min(1, p / 0.35));
-                a.Volume = (float)Math.Cos(HalfPi * Math.Max(0, (p - 0.65) / 0.35));
+                // both audible in the middle, each a little lower so the sum doesn't get louder
+                b.Volume = (float)(Math.Sin(HalfPi * Math.Min(1, p / 0.35)) * (p < 0.65 ? 0.85 : 0.85 + 0.15 * (p - 0.65) / 0.35));
+                a.Volume = (float)(Math.Cos(HalfPi * Math.Max(0, (p - 0.65) / 0.35)) * (p > 0.35 ? 0.85 : 1 - 0.15 * p / 0.35));
                 b.EqLow = p < 0.5 ? 0 : 1; a.EqLow = p < 0.5 ? 1 : 0;
                 b.EqHigh = (float)Math.Min(1, 0.6 + p); a.EqHigh = 1;
                 a.EqMid = b.EqMid = 1;

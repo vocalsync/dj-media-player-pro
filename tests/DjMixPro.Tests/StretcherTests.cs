@@ -53,4 +53,38 @@ public class StretcherTests
         double hz = (double)best * AudioClip.SampleRate / N;
         Assert.InRange(hz, 436, 444);
     }
+
+    [Theory]
+    [InlineData(0.93)]
+    [InlineData(1.02)]
+    [InlineData(1.07)]
+    public void BeatSynchronousSplicingKeepsDrumHitsOnTheGrid(double tempo)
+    {
+        const double bpm = 125;
+        var clip = DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = bpm, Bars = 16, MarkerHz = 3000 });
+        var ts = new TimeStretcher(clip) { Tempo = tempo };
+        double period = 60.0 / bpm * AudioClip.SampleRate;
+        ts.SetBeatGrid(0, period);
+        ts.Seek(0);
+        int n = 20 * AudioClip.SampleRate;
+        var l = new float[n]; var r = new float[n]; var pos = new double[n];
+        ts.Read(l, r, pos, 0, n);
+
+        // where each beat should sound in the output, according to the reported positions
+        var expected = new List<int>();
+        for (int i = 1; i < n; i++) if (Math.Floor(pos[i] / period) > Math.Floor(pos[i - 1] / period)) expected.Add(i);
+
+        // where the 3 kHz beat markers actually are
+        var f = new[] { Biquad.HighPass(44100, 2700, 4), Biquad.LowPass(44100, 3300, 4) };
+        var env = new float[n]; float e = 0;
+        for (int i = 0; i < n; i++) { float v = f[1].Process(f[0].Process(l[i])); e = Math.Max(Math.Abs(v), e * 0.99f); env[i] = e; }
+        float max = env.Max();
+        var actual = new List<int>();
+        for (int i = 1; i < n; i++) if (env[i] > 0.4f * max && env[i - 1] <= 0.4f * max) { actual.Add(i); i += 4000; }
+
+        var errs = expected.Skip(1).Select(x => actual.Min(a => Math.Abs(a - x)) * 1000.0 / AudioClip.SampleRate).ToList();
+        Assert.True(errs.Count > 30);
+        Assert.True(errs.Max() < 3.0, $"max beat error {errs.Max():0.0} ms");
+        Assert.True(ts.Splices < 20 * 5, $"{ts.Splices} splices");
+    }
 }

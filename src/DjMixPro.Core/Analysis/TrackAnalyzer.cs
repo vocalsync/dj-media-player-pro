@@ -34,7 +34,7 @@ public sealed class TrackAnalyzer
         var x = new float[mono44.Length / 2];
         for (int i = 0; i < x.Length; i++) x[i] = 0.5f * (mono44[2 * i] + mono44[2 * i + 1]);
 
-        var a = new TrackAnalysis { Duration = clip.Duration };
+        var a = new TrackAnalysis { Duration = clip.Duration, LoudnessRms = Loudness(mono44) };
         ct.ThrowIfCancellationRequested();
 
         Spectral(x, out var onset, out var lowOnset, out var frameEnergy, out var frameLow, out var midSpec);
@@ -68,6 +68,21 @@ public sealed class TrackAnalyzer
         BarFeatures(a, frameEnergy, frameLow);
         StructureAnalyzer.Analyze(a, chroma, KeyDetector.FrameSeconds, KeyDetector.FrameOffsetSeconds, midSpec, Fps);
         return a;
+    }
+
+    private static double Loudness(float[] x)
+    {
+        int w = AudioClip.SampleRate * 2 / 5;
+        var v = new List<double>();
+        for (int i = 0; i + w <= x.Length; i += w)
+        {
+            double s = 0;
+            for (int k = i; k < i + w; k++) s += x[k] * x[k];
+            v.Add(Math.Sqrt(s / w));
+        }
+        if (v.Count == 0) return 0;
+        v.Sort();
+        return v[(int)(v.Count * 0.9)];
     }
 
     // ---------------------------------------------------------------- spectral front end

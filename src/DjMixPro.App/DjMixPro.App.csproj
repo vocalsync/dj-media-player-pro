@@ -10,10 +10,14 @@
     <RootNamespace>DjMixPro.App</RootNamespace>
     <Product>DJ Media Player Pro</Product>
     <Version>0.1.0</Version>
+    <ApplicationIcon>Assets\DjMixPro.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\DjMixPro.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../DjMixPro.Core/DjMixPro.Core.csproj" />

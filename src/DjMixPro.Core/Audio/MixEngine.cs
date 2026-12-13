@@ -61,6 +61,9 @@ public sealed class MixEngine : ISampleProvider
     private readonly double[] _posA = new double[Block];
     private readonly Dsp.LookaheadLimiter _limiter = new(Sr);
 
+    /// <summary>The SF2 play-along band.</summary>
+    public PlayAlong.PlayAlongEngine PlayAlong { get; } = new();
+
     /// <summary>Master output level before the limiter (headroom for overlapping tracks).</summary>
     public float MasterGain { get; set; } = 0.9f;
 
@@ -287,7 +290,7 @@ public sealed class MixEngine : ISampleProvider
         if (_a == null)
         {
             if (_pendingStart) TryStartCurrent();
-            if (_a == null) return;
+            if (_a == null) { PlayAlong.Render(_mixL, _mixR, n, null, null, 0, 0, 0); return; }
         }
 
         var A = _a;
@@ -320,6 +323,7 @@ public sealed class MixEngine : ISampleProvider
         double posAEnd = A.PositionSeconds;
 
         // ---- incoming track
+        double bStartPos = double.NaN, bEndPos = double.NaN;
         if (_plan != null && _b != null)
         {
             if (!_bStarted)
@@ -339,12 +343,20 @@ public sealed class MixEngine : ISampleProvider
                     _phaseErrorMs = err * 60000 / master;
                 }
                 _b.Tempo = baseTempo * (1 + nudge);
+                bStartPos = _b.PositionSeconds;
                 _b.MixInto(_mixL, _mixR, _tmpL, _tmpR, null, 0, n);
+                bEndPos = _b.PositionSeconds;
             }
         }
 
         // ---- remix layer
         RunLayer(A, posA, posAEnd, master, n);
+
+        // ---- SF2 play-along follows whichever track leads the mix
+        if (_bStarted && _b != null && _plan != null && _plan.Progress(posAEnd) >= 0.5 && !double.IsNaN(bStartPos))
+            PlayAlong.Render(_mixL, _mixR, n, _b.Analysis, _b.Track.Path, _b.Analysis.BeatAt(bStartPos), _b.Analysis.BeatAt(bEndPos), master);
+        else
+            PlayAlong.Render(_mixL, _mixR, n, aA, A.Track.Path, aA.BeatAt(posA), aA.BeatAt(posAEnd), master);
 
         // ---- end of transition / end of track
         if (_plan != null && _bStarted && (posAEnd >= _plan.XfadeEndA || A.Ended)) CompleteTransition();

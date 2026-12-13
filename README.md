@@ -17,6 +17,7 @@ two tracks meet at the same BPM, without changing pitch.
 | **Structure-aware mix points** | Blends play the outgoing track's outro under the incoming track's intro, so the new verse/drop lands exactly when the old track ends. |
 | **Harmonic mixing** | Tracks in the same or neighbouring Camelot keys get long "mashup" blends; clashing keys get short blends with the incoming melody held back. "Order harmonically" sorts the queue by key, tempo and energy. |
 | **Advanced view** | Live scrolling waveforms per deck (low / mid / high bands in different colours), beat grid with bar numbers, song sections along the top, whole-track overview, the cued next track, the remix layer, and a mixer showing faders, EQ, master BPM, beat-sync error and the current chord. |
+| **SF2 play-along band** | Instruments from any General MIDI SoundFont play along on the beat and in key: sustained harmony (voice-led chords), arpeggios, an improvised lead that composes two-bar phrases from the coming chords, optional bass, and percussion (shaker, tambourine, crashes on new sections, tom fills into choruses). It follows whichever track leads the mix, including tempo ramps, and stays out of intros/outros where tracks are blended. Choose instruments, levels, improvisation, intensity and humanize in the advanced view; a keyboard shows what's playing. |
 | **Remix layers** | Optional: 8-bar loops from the chorus of other tracks in compatible keys are layered (bass removed, beat-locked) over the verses/bridges of the playing track. |
 
 Analysis results are cached as readable JSON in `%LocalAppData%\DjMixPro\analysis\<song>.<id>.json`.
@@ -32,7 +33,7 @@ the source position of every output sample, which black-box stretchers hide behi
 
 - `src/DjMixPro.Core` - analysis, time-stretching, mixing engine (portable .NET 8 library)
 - `src/DjMixPro.App` - the Windows app (WPF)
-- `src/DjMixPro.Cli` - `djmix` command line: `analyze <folder>`, `render <folder> <out.wav> [--remix]`, `demo <folder>`
+- `src/DjMixPro.Cli` - `djmix` command line: `analyze <folder>`, `render <folder> <out.wav> [--remix] [--playalong <file.sf2>]`, `demo <folder>`
 - `tests/DjMixPro.Tests` - tests on synthetic tracks with known tempo, key and song form
 
 ## Build
@@ -59,8 +60,9 @@ dotnet publish src/DjMixPro.App -c Release -r win-x64 --self-contained true -p:P
 - Section labels are heuristic. They are reliable for clearly structured songs, less so for through-composed music.
 - MP3/FLAC decoding uses Windows Media Foundation, so the command line tool decodes only WAV on Linux/macOS.
 
-## Roadmap
+## Soundfont
 
-- Live accompaniment: harmony, melody, extra instruments, percussion and improvisation played along with the mix
-  from an (extended) General MIDI SF2 soundfont, driven by the song map's chords, sections and beat grid,
-  rendered in-process with MeltySynth and locked to the mix's master tempo.
+The play-along needs a General MIDI `.sf2` soundfont, for example GeneralUser GS by S. Christian Collins.
+Click **Soundfont…** and pick the `.sf2`, or the `.zip` exactly as downloaded: the app extracts the soundfont
+to `%LocalAppData%\DjMixPro\soundfonts` and remembers it. On first start it also looks for `GeneralUser*`
+in your Downloads, Music and Documents folders. The soundfont is not included in this repository.

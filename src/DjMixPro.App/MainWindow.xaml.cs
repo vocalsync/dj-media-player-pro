@@ -12,6 +12,7 @@ using System.Windows.Threading;
 using DjMixPro.Core.Audio;
 using DjMixPro.Core.Library;
 using DjMixPro.Core.Mixing;
+using DjMixPro.Core.PlayAlong;
 using Microsoft.Win32;
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
     private IWavePlayer? _output;
     private CancellationTokenSource? _analysisCts;
     private bool _loaded;
+    private readonly AppSettings _app = AppSettings.Load();
 
     public MainWindow()
     {
@@ -76,7 +78,8 @@ public partial class MainWindow : Window
         _timer.Start();
         _loaded = true;
         ApplySettings();
-        Closed += (_, _) => { _output?.Stop(); _output?.Dispose(); _analysisCts?.Cancel(); };
+        InitPlayAlong();
+        Closed += (_, _) => { SavePlayAlong(); _output?.Stop(); _output?.Dispose(); _analysisCts?.Cancel(); };
     }
 
     // ------------------------------------------------------------------ library
@@ -233,6 +236,129 @@ public partial class MainWindow : Window
         TempoText.Text = $"±{TempoSlider.Value:0}%";
     }
 
+    // ------------------------------------------------------------------ SF2 play-along
+
+    private bool _paInit;
+
+    private void InitPlayAlong()
+    {
+        var pa = _engine.PlayAlong;
+        pa.Level = _app.PlayAlongLevel; pa.Improvise = _app.Improvise; pa.Intensity = _app.Intensity; pa.Humanize = _app.Humanize;
+        foreach (var part in pa.Parts)
+            if (_app.Parts.TryGetValue(part.Name, out var pref))
+            {
+                part.Enabled = pref.Enabled; part.Bank = pref.Bank; part.Program = pref.Program; part.Volume = pref.Volume;
+            }
+        PaLevel.Value = pa.Level; PaImprovise.Value = pa.Improvise; PaIntensity.Value = pa.Intensity; PaHumanize.Value = pa.Humanize;
+        Keyboard.IsActive = pa.IsNoteActive;
+        _paInit = true;
+        PlayAlongCheck.IsChecked = _app.PlayAlongEnabled;
+        BuildPartsPanel();
+
+        var path = _app.SoundFontPath != null && File.Exists(_app.SoundFontPath) ? _app.SoundFontPath : SoundFontLocator.FindGeneralUser();
+        if (path != null) _ = LoadSoundFontAsync(path, quiet: true);
+    }
+
+    private async void OnChooseSoundFont(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog { Filter = "SoundFont (*.sf2, or a .zip containing one)|*.sf2;*.zip", Title = "Choose a General MIDI soundfont" };
+        if (dlg.ShowDialog(this) != true) return;
+        await LoadSoundFontAsync(dlg.FileName, quiet: false);
+    }
+
+    private async Task LoadSoundFontAsync(string path, bool quiet)
+    {
+        SoundFontText.Text = "loading…";
+        try
+        {
+            var sf2 = await Task.Run(() =>
+            {
+                var resolved = SoundFontLocator.Resolve(path);
+                _engine.PlayAlong.LoadSoundFont(resolved);
+                return resolved;
+            });
+            _app.SoundFontPath = sf2;
+            _app.Save();
+            SoundFontText.Text = _engine.PlayAlong.SoundFontName ?? System.IO.Path.GetFileName(sf2);
+            SoundFontInfo.Text = $"{_engine.PlayAlong.SoundFontName}  ·  {_engine.PlayAlong.Presets.Count} instruments";
+            BuildPartsPanel();
+            _log.Insert(0, $"{DateTime.Now:HH:mm:ss}  Soundfont loaded: {System.IO.Path.GetFileName(sf2)}");
+        }
+        catch (Exception ex)
+        {
+            SoundFontText.Text = "no soundfont";
+            if (!quiet) MessageBox.Show(this, ex.Message, "Could not load soundfont", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private sealed record PresetItem(int Bank, int Program, string Name)
+    {
+        public override string ToString() => Bank == 0 ? $"{Program + 1:000} {Name}" : $"{Bank}:{Program + 1:000} {Name}";
+    }
+
+    private void BuildPartsPanel()
+    {
+        var pa = _engine.PlayAlong;
+        PartsPanel.Children.Clear();
+        var presets = pa.Presets.Select(p => new PresetItem(p.bank, p.program, p.name)).ToList();
+        foreach (var part in pa.Parts)
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var cb = new CheckBox { IsChecked = part.Enabled, Margin = new Thickness(0, 0, 6, 0), ToolTip = part.Description };
+            cb.Checked += (_, _) => { pa.SetEnabled(part, true); SavePlayAlong(); };
+            cb.Unchecked += (_, _) => { pa.SetEnabled(part, false); SavePlayAlong(); };
+            var name = new TextBlock { Text = part.Name, Width = 150, VerticalAlignment = VerticalAlignment.Center, ToolTip = part.Description };
+            var vol = new Slider { Width = 110, Minimum = 0, Maximum = 1, Value = part.Volume, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), ToolTip = "Volume" };
+            vol.ValueChanged += (_, ev) => { pa.SetVolume(part, (float)ev.NewValue); SavePlayAlong(); };
+            var combo = new ComboBox { MinWidth = 220, VerticalAlignment = VerticalAlignment.Center };
+            var list = presets.Where(p => part.IsDrums ? p.Bank == 128 : p.Bank < 128).ToList();
+            combo.ItemsSource = list;
+            combo.SelectedItem = list.FirstOrDefault(p => p.Bank == part.Bank && p.Program == part.Program)
+                                 ?? list.FirstOrDefault(p => p.Program == part.Program);
+            combo.IsEnabled = list.Count > 0;
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedItem is PresetItem p) { pa.SetProgram(part, p.Bank, p.Program); SavePlayAlong(); }
+            };
+            DockPanel.SetDock(cb, Dock.Left); DockPanel.SetDock(name, Dock.Left); DockPanel.SetDock(vol, Dock.Right);
+            row.Children.Add(cb); row.Children.Add(name); row.Children.Add(vol); row.Children.Add(combo);
+            PartsPanel.Children.Add(row);
+        }
+        if (presets.Count == 0)
+            PartsPanel.Children.Add(new TextBlock
+            {
+                Text = "Choose a soundfont (Soundfont… in the toolbar). An .sf2 file or the GeneralUser GS .zip both work.",
+                Foreground = (Brush)FindResource("Muted"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0),
+            });
+    }
+
+    private void OnPlayAlongToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_paInit) return;
+        _engine.PlayAlong.Enabled = PlayAlongCheck.IsChecked == true;
+        if (_engine.PlayAlong.Enabled && !_engine.PlayAlong.HasSoundFont) OnChooseSoundFont(sender, e);
+        SavePlayAlong();
+    }
+
+    private void OnPlayAlongSlider(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_paInit) return;
+        var pa = _engine.PlayAlong;
+        pa.Level = (float)PaLevel.Value; pa.Improvise = PaImprovise.Value; pa.Intensity = PaIntensity.Value; pa.Humanize = PaHumanize.Value;
+        SavePlayAlong();
+    }
+
+    private void SavePlayAlong()
+    {
+        if (!_paInit) return;
+        var pa = _engine.PlayAlong;
+        _app.PlayAlongEnabled = pa.Enabled;
+        _app.PlayAlongLevel = pa.Level; _app.Improvise = pa.Improvise; _app.Intensity = pa.Intensity; _app.Humanize = pa.Humanize;
+        foreach (var p in pa.Parts)
+            _app.Parts[p.Name] = new AppSettings.PartPreference { Enabled = p.Enabled, Bank = p.Bank, Program = p.Program, Volume = p.Volume };
+        _app.Save();
+    }
+
     // ------------------------------------------------------------------ advanced view
 
     private void OnAdvancedToggled(object sender, RoutedEventArgs e)
@@ -266,6 +392,7 @@ public partial class MainWindow : Window
         AdvBTitle.Text = (s.DeckB?.Track ?? s.Next)?.Display ?? "—";
         AdvBInfo.Text = s.DeckB is { } db ? Info(db) : s.Next?.Analysis is { } na ? $"{na.Bpm:0.0} BPM  {na.Camelot}  cued" : "";
         AdvLTitle.Text = s.LayerDescription ?? "(no remix layer playing)";
+        Keyboard.InvalidateVisual();
 
         MasterBpm.Text = s.DeckA != null ? $"{s.CurrentBpm:0.00}" : "—";
         PhaseText.Text = s.InTransition ? $"master BPM · beat sync {s.PhaseErrorMs:+0.0;-0.0} ms" : "master BPM";

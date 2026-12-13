@@ -20,6 +20,10 @@
           <Button Content="Skip" Click="OnSkip" ToolTip="Cut straight to the next track"/>
           <Button Content="■ Stop" Click="OnStop"/>
           <Rectangle Width="1" Fill="#3A3F47" Margin="8,2"/>
+          <CheckBox x:Name="PlayAlongCheck" Content="Play along" Checked="OnPlayAlongToggled" Unchecked="OnPlayAlongToggled"
+                    ToolTip="Instruments from a SoundFont (SF2) play along with the mix, on the beat and in key"/>
+          <Button Content="Soundfont…" Click="OnChooseSoundFont" ToolTip="Choose an .sf2 file, or the .zip you downloaded (e.g. GeneralUser GS)"/>
+          <TextBlock x:Name="SoundFontText" Text="no soundfont" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="4,0,8,0" MaxWidth="160" TextTrimming="CharacterEllipsis"/>
           <ToggleButton x:Name="AdvancedToggle" Content="Advanced view" Padding="12,6" Checked="OnAdvancedToggled" Unchecked="OnAdvancedToggled"
                         ToolTip="Live waveforms, beat grid, song sections and mixer"/>
         </StackPanel>
@@ -51,6 +55,7 @@
 
     <!-- Advanced view -->
     <Border x:Name="AdvancedPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource Panel}" CornerRadius="8" Padding="12" Margin="0,0,0,10">
+      <StackPanel>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*"/>
@@ -109,6 +114,30 @@
           </StackPanel>
         </Border>
       </Grid>
+      <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="10" Margin="0,10,0,0">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+            <TextBlock Text="PLAY-ALONG BAND (SF2)" Foreground="{StaticResource Accent2}" FontWeight="Bold" FontSize="11" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SoundFontInfo" Foreground="{StaticResource Muted}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+          </DockPanel>
+          <local:KeyboardView x:Name="Keyboard" DockPanel.Dock="Bottom" Height="54" Margin="0,8,0,0"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="16"/>
+              <ColumnDefinition Width="260"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel x:Name="PartsPanel" Grid.Column="0"/>
+            <StackPanel Grid.Column="2">
+              <DockPanel Margin="0,2"><TextBlock Text="Level" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaLevel" Minimum="0" Maximum="1.5" Value="0.7" ValueChanged="OnPlayAlongSlider"/></DockPanel>
+              <DockPanel Margin="0,2"><TextBlock Text="Improvise" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaImprovise" Minimum="0" Maximum="1" Value="0.35" ValueChanged="OnPlayAlongSlider"/></DockPanel>
+              <DockPanel Margin="0,2"><TextBlock Text="Intensity" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaIntensity" Minimum="0" Maximum="1" Value="0.7" ValueChanged="OnPlayAlongSlider"/></DockPanel>
+              <DockPanel Margin="0,2"><TextBlock Text="Humanize" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaHumanize" Minimum="0" Maximum="1" Value="0.5" ValueChanged="OnPlayAlongSlider"/></DockPanel>
+            </StackPanel>
+          </Grid>
+        </DockPanel>
+      </Border>
+      </StackPanel>
     </Border>
 
     <!-- Decks -->

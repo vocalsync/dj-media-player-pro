@@ -4,7 +4,7 @@ using DjMixPro.Core.Mixing;
 using NAudio.Wave;
 
 // djmix analyze <folder>
-// djmix render <folder> <out.wav> [--remix] [--as-listed] [--ramp 30] [--max-tempo 8]
+// djmix render <folder> <out.wav> [--remix] [--as-listed] [--ramp 30] [--max-tempo 8] [--playalong file.sf2]
 // djmix demo <folder>            (writes a few synthetic tracks to try the mixer with)
 
 if (args.Length < 2) { Usage(); return 1; }
@@ -65,6 +65,15 @@ switch (cmd)
         Console.WriteLine("Set order: " + string.Join("  ->  ", order.Select(t => $"{t.Title} [{t.Analysis!.Camelot} {t.Analysis.Bpm:0.#}]")));
 
         var engine = new MixEngine(settings) { OfflineMode = true };
+        var sf2 = Opt("--playalong");
+        if (sf2 != null)
+        {
+            engine.PlayAlong.LoadSoundFont(sf2);
+            engine.PlayAlong.Enabled = true;
+            var imp = Opt("--improvise"); if (imp != null) engine.PlayAlong.Improvise = double.Parse(imp);
+            if (args.Contains("--bass")) engine.PlayAlong.Parts.First(p => p.Name == "Bass").Enabled = true;
+            Console.WriteLine($"Play-along: {Path.GetFileName(sf2)} - " + string.Join(", ", engine.PlayAlong.Parts.Where(p => p.Enabled).Select(p => p.Name)));
+        }
         double now = 0;
         engine.Log += m => Console.WriteLine($"[{TimeSpan.FromSeconds(now):mm\\:ss}] {m}");
         engine.Play(order);
@@ -90,6 +99,6 @@ static string Trunc(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…"
 static void Usage() => Console.Error.WriteLine("""
 usage:
   djmix analyze <folder>
-  djmix render  <folder> <out.wav> [--remix] [--as-listed] [--ramp 30] [--max-tempo 8]
+  djmix render  <folder> <out.wav> [--remix] [--as-listed] [--ramp 30] [--max-tempo 8] [--playalong <file.sf2> [--improvise 0.35] [--bass]]
   djmix demo    <folder>
 """);

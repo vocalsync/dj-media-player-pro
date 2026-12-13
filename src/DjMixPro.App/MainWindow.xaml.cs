@@ -76,6 +76,10 @@ public partial class MainWindow : Window
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(40) };
         _timer.Tick += (_, _) => UpdateUi();
         _timer.Start();
+        _settings.SmartShuffle = _app.SmartShuffle;
+        _settings.LoopSet = _app.LoopSet;
+        ShuffleCheck.IsChecked = _app.SmartShuffle;
+        LoopCheck.IsChecked = _app.LoopSet;
         _loaded = true;
         ApplySettings();
         InitPlayAlong();
@@ -222,6 +226,17 @@ public partial class MainWindow : Window
     // ------------------------------------------------------------------ settings
 
     private void OnSettingsChanged(object sender, RoutedEventArgs e) => ApplySettings();
+
+    private void OnSetModeChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_loaded) return;
+        _settings.SmartShuffle = ShuffleCheck.IsChecked == true;
+        _settings.LoopSet = LoopCheck.IsChecked == true;
+        _app.SmartShuffle = _settings.SmartShuffle;
+        _app.LoopSet = _settings.LoopSet;
+        _app.Save();
+        _engine.ReconsiderNext();
+    }
 
     private void ApplySettings()
     {

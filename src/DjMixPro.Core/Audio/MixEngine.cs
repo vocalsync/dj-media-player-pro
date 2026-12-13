@@ -127,6 +127,7 @@ public sealed class MixEngine : ISampleProvider
             ResetDecks();
             _queue = copy;
             _index = startIndex;
+            _played.Clear(); _recent.Clear(); InvalidateNext();
             _pendingStart = true;
             _finished = false;
             Preload(CurrentTrack);
@@ -142,6 +143,7 @@ public sealed class MixEngine : ISampleProvider
             var cur = CurrentTrack;
             _queue = copy;
             _index = cur == null ? 0 : Math.Max(0, copy.IndexOf(cur));
+            InvalidateNext();
             if (!_bStarted) { _plan = null; _b = null; }
         });
     }
@@ -162,8 +164,17 @@ public sealed class MixEngine : ISampleProvider
         ResetDecks();
         if (next < 0) { _finished = true; return; }
         _index = next;
+        InvalidateNext();
         _pendingStart = true;
         Preload(CurrentTrack);
+    });
+
+    /// <summary>Call after changing <see cref="MixSettings.SmartShuffle"/> or <see cref="MixSettings.LoopSet"/> so the next pick is redone.</summary>
+    public void ReconsiderNext() => _commands.Enqueue(() =>
+    {
+        InvalidateNext();
+        if (!_bStarted) { _plan = null; _b = null; }
+        Preload(NextTrack);
     });
 
     public void Stop() => _commands.Enqueue(() => { ResetDecks(); _finished = true; });
@@ -180,11 +191,68 @@ public sealed class MixEngine : ISampleProvider
 
     private Track? CurrentTrack => _index >= 0 && _index < _queue.Count ? _queue[_index] : null;
 
+    private int _nextCache = -2, _nextCacheFor = -1, _nextCacheSig;
+    private readonly HashSet<string> _played = new();
+    private readonly List<string> _recent = new();
+
     private int NextIndex()
+    {
+        int sig = HashCode.Combine(Settings.SmartShuffle, Settings.LoopSet, _queue.Count, _failed.Count);
+        if (_nextCache != -2 && _nextCacheFor == _index && _nextCacheSig == sig) return _nextCache;
+        _nextCache = Settings.SmartShuffle ? ChooseSmartNext() : SequentialNext();
+        _nextCacheFor = _index; _nextCacheSig = sig;
+        if (_nextCache >= 0 && Settings.SmartShuffle && CurrentTrack != null)
+            Emit($"Smart shuffle picked \"{_queue[_nextCache].Display}\" as the smoothest next track.");
+        return _nextCache;
+    }
+
+    private void InvalidateNext() => _nextCache = -2;
+
+    private int SequentialNext()
     {
         for (int i = _index + 1; i < _queue.Count; i++)
             if (!_failed.Contains(_queue[i].Path)) return i;
+        if (Settings.LoopSet)
+            for (int i = 0; i < _queue.Count && i <= _index; i++)
+                if (!_failed.Contains(_queue[i].Path)) return i;
         return -1;
+    }
+
+    /// <summary>
+    /// Smart shuffle: of the tracks not played yet in this round, pick the one that makes the smoothest
+    /// transition from the current track (Camelot key distance, tempo step, energy flow), with a little
+    /// randomness so the same pool doesn't always play in the same order.
+    /// </summary>
+    private int ChooseSmartNext()
+    {
+        var cur = CurrentTrack;
+        var candidates = Enumerable.Range(0, _queue.Count)
+            .Where(i => i != _index && !_failed.Contains(_queue[i].Path)).ToList();
+        var unplayed = candidates.Where(i => !_played.Contains(_queue[i].Path)).ToList();
+        if (unplayed.Count == 0)
+        {
+            if (!Settings.LoopSet) return -1;
+            // new round: everything except the last few songs is fair game again
+            int keep = Math.Min(_recent.Count, Math.Max(0, Math.Min(4, candidates.Count - 1)));
+            var recent = new HashSet<string>(_recent.Skip(_recent.Count - keep));
+            unplayed = candidates.Where(i => !recent.Contains(_queue[i].Path)).ToList();
+            if (unplayed.Count == 0) unplayed = candidates;
+            if (unplayed.Count == 0) return Settings.LoopSet && cur != null ? _index : -1;
+        }
+        if (cur?.Analysis == null) return unplayed[_rng.Next(unplayed.Count)];
+        return unplayed
+            .Select(i => (i, cost: (_queue[i].Analysis is { } b ? SetPlanner.Cost(cur.Analysis, b) : 6) + _rng.NextDouble() * 0.6))
+            .OrderBy(x => x.cost).First().i;
+    }
+
+    private void MarkPlayed(Track t)
+    {
+        if (Settings.SmartShuffle && _played.Count >= _queue.Count(q => !_failed.Contains(q.Path))) _played.Clear();
+        if (!Settings.SmartShuffle && _index == 0) _played.Clear();
+        _played.Add(t.Path);
+        _recent.Add(t.Path);
+        if (_recent.Count > 50) _recent.RemoveAt(0);
+        InvalidateNext();
     }
 
     private Track? NextTrack => NextIndex() is var i && i >= 0 ? _queue[i] : null;
@@ -329,7 +397,9 @@ public sealed class MixEngine : ISampleProvider
             if (!_bStarted)
             {
                 int i = Crossing(_posA, n, _plan.XfadeStartA);
-                if (i < 0 && A.Ended) i = 0;
+                // past the end of A's audio we keep counting its beats (e.g. through a ring-out), so only
+                // force the start if the planned downbeat is unreachable
+                if (i < 0 && A.Ended && posAEnd > _plan.XfadeStartA + 0.05) i = 0;
                 if (i >= 0) StartIncoming(_b, _plan, i, n, master);
             }
             else
@@ -353,14 +423,15 @@ public sealed class MixEngine : ISampleProvider
         RunLayer(A, posA, posAEnd, master, n);
 
         // ---- SF2 play-along follows whichever track leads the mix
-        if (_bStarted && _b != null && _plan != null && _plan.Progress(posAEnd) >= 0.5 && !double.IsNaN(bStartPos))
+        if (_bStarted && _b != null && _plan != null && !double.IsNaN(bStartPos)
+            && (_plan.Progress(posAEnd) >= 0.5 || _plan.Style == TransitionStyle.CatchTheOne))
             PlayAlong.Render(_mixL, _mixR, n, _b.Analysis, _b.Track.Path, _b.Analysis.BeatAt(bStartPos), _b.Analysis.BeatAt(bEndPos), master);
         else
             PlayAlong.Render(_mixL, _mixR, n, aA, A.Track.Path, aA.BeatAt(posA), aA.BeatAt(posAEnd), master);
 
         // ---- end of transition / end of track
         if (_plan != null && _bStarted && (posAEnd >= _plan.XfadeEndA || A.Ended)) CompleteTransition();
-        else if (A.Ended && !_bStarted)
+        else if (A.Ended && !_bStarted && (_plan == null || _b == null || posAEnd > _plan.XfadeStartA + 1))
         {
             var nextIdx = NextIndex();
             if (nextIdx < 0)
@@ -400,6 +471,7 @@ public sealed class MixEngine : ISampleProvider
         }
         if (!TryGetClip(t, out var clip) || t.Analysis == null) return;
         _a = new Deck(t, clip);
+        MarkPlayed(t);
         _layersThisTrack = 0;
         _a.Seek(0);
         _a.SetGainImmediate(1);
@@ -432,9 +504,16 @@ public sealed class MixEngine : ISampleProvider
     private void StartIncoming(Deck b, TransitionPlan plan, int at, int n, double master)
     {
         b.Seek(plan.StartB);
-        b.SetGainImmediate(0);
-        b.EqLow = 0;
-        b.Volume = 0;
+        if (plan.Style == TransitionStyle.CatchTheOne)
+        {
+            b.SetGainImmediate(1); // straight in on the one
+        }
+        else
+        {
+            b.SetGainImmediate(0);
+            b.EqLow = 0;
+            b.Volume = 0;
+        }
         b.Tempo = master / plan.BpmB;
         _bStarted = true;
         _bAnchor = b.Analysis.BeatAt(plan.StartB) * plan.BeatMultiplier - _a!.Analysis.BeatAt(plan.XfadeStartA);
@@ -453,6 +532,14 @@ public sealed class MixEngine : ISampleProvider
                 b.Volume = (float)Math.Sin(HalfPi * p);
                 a.EqLow = (float)(1 - p); b.EqLow = (float)p;
                 a.EqMid = a.EqHigh = b.EqMid = b.EqHigh = 1;
+                break;
+            case TransitionStyle.CatchTheOne:
+                // B is in at full level; A's held chord rings on (keys fit) or is cut (keys clash)
+                b.Volume = 1; b.EqLow = b.EqMid = b.EqHigh = 1;
+                a.Volume = (float)Math.Cos(HalfPi * p);
+                a.EqLow = 0;
+                a.EqMid = plan.KeyDistance <= 1 ? 1 : (float)(1 - p);
+                a.EqHigh = 1;
                 break;
             case TransitionStyle.HarmonicMashup:
                 // Long overlap: both tracks fully audible in the middle, bass swapped half way.
@@ -501,6 +588,7 @@ public sealed class MixEngine : ISampleProvider
 
         _a = b; _b = null; _plan = null; _bStarted = false;
         _index = _queue.IndexOf(b.Track);
+        MarkPlayed(b.Track);
         if (_layer != null) { _fading.Add(_layer); _layer = null; }
         _layerPlan = null;
         _layersThisTrack = 0;

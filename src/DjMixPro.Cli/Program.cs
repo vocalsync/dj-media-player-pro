@@ -56,6 +56,7 @@ switch (cmd)
         var settings = new MixSettings
         {
             RemixLayers = args.Contains("--remix"),
+            SmartShuffle = args.Contains("--shuffle"),
             HarmonicOrder = !args.Contains("--as-listed"),
         };
         var ramp = Opt("--ramp"); if (ramp != null) settings.RampSeconds = double.Parse(ramp);
@@ -99,6 +100,6 @@ static string Trunc(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…"
 static void Usage() => Console.Error.WriteLine("""
 usage:
   djmix analyze <folder>
-  djmix render  <folder> <out.wav> [--remix] [--as-listed] [--ramp 30] [--max-tempo 8] [--playalong <file.sf2> [--improvise 0.35] [--bass]]
+  djmix render  <folder> <out.wav> [--remix] [--shuffle] [--as-listed] [--ramp 30] [--max-tempo 8] [--playalong <file.sf2> [--improvise 0.35] [--bass]]
   djmix demo    <folder>
 """);

@@ -28,6 +28,10 @@
                         ToolTip="Live waveforms, beat grid, song sections and mixer"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Margin="0,2">
+          <CheckBox x:Name="ShuffleCheck" Content="Smart shuffle" Checked="OnSetModeChanged" Unchecked="OnSetModeChanged"
+                    ToolTip="The DJ picks each next song live: the one not played yet that makes the smoothest transition (key, tempo, energy)"/>
+          <CheckBox x:Name="LoopCheck" Content="Loop set" Checked="OnSetModeChanged" Unchecked="OnSetModeChanged"
+                    ToolTip="After the last song, blend back into the first (with Smart shuffle: start a new round)"/>
           <CheckBox x:Name="RemixCheck" Content="Remix layers" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"
                     ToolTip="Layer loops from other tracks in compatible keys over the playing track"/>
           <TextBlock Text="Ramp" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>

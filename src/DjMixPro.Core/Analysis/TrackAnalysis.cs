@@ -5,7 +5,7 @@ namespace DjMixPro.Core.Analysis;
 /// <summary>Everything the auto-DJ knows about a track. Times are in seconds of the original audio.</summary>
 public sealed class TrackAnalysis
 {
-    public const int CurrentVersion = 5;
+    public const int CurrentVersion = 6;
     public int Version { get; set; } = CurrentVersion;
     /// <summary>The music file this song map describes.</summary>
     public string? SourceFile { get; set; }
@@ -27,6 +27,15 @@ public sealed class TrackAnalysis
     /// <summary>Auto-gain that brings the track to a common loudness, like the gain knob a DJ sets per track.</summary>
     public double AutoGain => LoudnessRms > 1e-6 ? Math.Clamp(TargetLoudnessRms / LoudnessRms, 0.25, 2.0) : 1.0;
     public const double TargetLoudnessRms = 0.16; // about -16 dBFS RMS
+
+    /// <summary>
+    /// When the song ends on a final hit whose chord is held and rings out: the beat index (on this track's grid)
+    /// of that last downbeat; otherwise -1.
+    /// </summary>
+    public double RingOutBeat { get; set; } = -1;
+    /// <summary>How long the final chord rings, in seconds.</summary>
+    public double RingOutSeconds { get; set; }
+    public bool HasRingOut => RingOutBeat >= 0;
 
     /// <summary>1 (chill) to 10 (peak time).</summary>
     public int Energy { get; set; }

@@ -66,6 +66,7 @@ public sealed class TrackAnalyzer
         ct.ThrowIfCancellationRequested();
 
         BarFeatures(a, frameEnergy, frameLow);
+        DetectRingOut(a, full, frameEnergy);
         StructureAnalyzer.Analyze(a, chroma, KeyDetector.FrameSeconds, KeyDetector.FrameOffsetSeconds, midSpec, Fps);
         return a;
     }
@@ -309,6 +310,61 @@ public sealed class TrackAnalyzer
         for (int i = 0; i < a.Length; i++) { ab += a[i] * b[i]; aa += a[i] * a[i]; bb += b[i] * b[i]; }
         if (aa <= 0 || bb <= 0) return 0;
         return 1 - ab / Math.Sqrt(aa * bb);
+    }
+
+    // ---------------------------------------------------------------- held final chord
+
+    /// <summary>
+    /// Finds endings where the last downbeat is hit and its chord is left ringing: a strong onset on a downbeat,
+    /// then no more beats, while the sound decays slowly for at least ~1.5 beats.
+    /// </summary>
+    private static void DetectRingOut(TrackAnalysis a, float[] env, float[] energy)
+    {
+        int frames = env.Length;
+        int beats = (int)((a.Duration - a.FirstBeat) / a.BeatPeriod) + 1;
+        if (beats < 32) return;
+        var strength = new double[beats];
+        for (int j = 0; j < beats; j++)
+        {
+            int f = (int)Math.Round((a.BeatTime(j) * Sr - OnsetLatencySamples) / Hop);
+            for (int d = -2; d <= 2; d++)
+                if (f + d >= 0 && f + d < frames) strength[j] = Math.Max(strength[j], env[f + d]);
+        }
+        var sorted = strength.Where(v => v > 0).OrderBy(v => v).ToArray();
+        if (sorted.Length < 16) return;
+        double med = sorted[sorted.Length / 2];
+        double maxE = energy.Max();
+        if (maxE <= 0) return;
+
+        // end of audible sound (-50 dB)
+        int endFrame = frames - 1;
+        while (endFrame > 0 && energy[endFrame] < maxE * 1e-5) endFrame--;
+        double endTime = endFrame / Fps;
+
+        int last = -1;
+        for (int j = beats - 1; j >= 0; j--)
+        {
+            if (a.BeatTime(j) > endTime) continue;
+            if (strength[j] > 0.6 * med) { last = j; break; }
+        }
+        if (last < 0 || ((last - a.DownbeatOffset) % 4 + 4) % 4 != 0) return;
+
+        // nothing rhythmic after it
+        for (int j = last + 1; j < beats && a.BeatTime(j) < endTime; j++)
+            if (strength[j] > 0.35 * med) return;
+
+        double hit = a.BeatTime(last);
+        double ring = endTime - hit;
+        if (ring < 1.5 * a.BeatPeriod) return;
+
+        // the ring must be sustained (a chord), not just a drum decaying: still above -30 dB of the hit after one beat
+        int fHit = (int)(hit * Fps), fOne = (int)((hit + a.BeatPeriod) * Fps);
+        double eHit = 0;
+        for (int f = fHit; f < Math.Min(frames, fHit + 6); f++) eHit = Math.Max(eHit, energy[f]);
+        if (fOne >= frames || energy[fOne] < eHit * 1e-3) return;
+
+        a.RingOutBeat = last;
+        a.RingOutSeconds = ring;
     }
 
     // ---------------------------------------------------------------- per-bar features & mix points

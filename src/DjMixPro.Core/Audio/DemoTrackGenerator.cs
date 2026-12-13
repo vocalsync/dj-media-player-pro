@@ -25,6 +25,8 @@ public static class DemoTrackGenerator
         /// Each section label gets its own arrangement so structure analysis can be tested.
         /// </summary>
         public (string label, int bars)[]? Form { get; init; }
+        /// <summary>End with one final hit on a downbeat whose chord rings out for this many seconds (0 = no ring-out).</summary>
+        public double RingOutSeconds { get; init; }
     }
 
     public static readonly (string label, int bars)[] PopForm =
@@ -41,7 +43,7 @@ public static class DemoTrackGenerator
         if (o.Form != null) foreach (var (l, n) in o.Form) for (int k = 0; k < n; k++) barLabels.Add(l);
         else for (int b = 0; b < o.Bars; b++) barLabels.Add(b < o.IntroBars ? "intro" : b >= o.Bars - o.OutroBars ? "outro" : "main");
         int beats = barLabels.Count * 4;
-        double dur = o.LeadIn + beats * beat + 1.0;
+        double dur = o.LeadIn + beats * beat + 1.0 + o.RingOutSeconds;
         int len = (int)(dur * sr);
         var L = new float[len];
         var R = new float[len];
@@ -146,6 +148,39 @@ public static class DemoTrackGenerator
                     double env = Math.Min(1, local * 40) * (0.8 + 0.2 * Math.Exp(-local * 6));
                     float v = padAmp * (float)(env * (Math.Sin(2 * Math.PI * f * t) + 0.4 * Math.Sin(4 * Math.PI * f * t) + 0.2 * Math.Sin(6 * Math.PI * f * t)));
                     L[s] += v * (ni == 1 ? 0.8f : 1f); R[s] += v * (ni == 2 ? 0.8f : 1f);
+                }
+            }
+        }
+        if (o.RingOutSeconds > 0)
+        {
+            // final hit on the next downbeat: kick + tonic chord, then the chord rings and fades
+            double t0 = o.LeadIn + beats * beat;
+            int s0 = (int)Math.Round(t0 * sr);
+            double ph = 0;
+            for (int i = 0; i < (int)(0.35 * sr) && s0 + i < len; i++)
+            {
+                double t = (double)i / sr;
+                ph += 2 * Math.PI * (45 + 110 * Math.Exp(-t * 30)) / sr;
+                float v = 0.9f * (float)(Math.Sin(ph) * Math.Exp(-t * 9));
+                L[s0 + i] += v; R[s0 + i] += v;
+            }
+            if (o.MarkerHz > 0)
+                for (int i = 0; i < (int)(0.03 * sr) && s0 + i < len; i++)
+                {
+                    double t = (double)i / sr;
+                    float v = 0.12f * (float)(Math.Sin(2 * Math.PI * o.MarkerHz * t) * Math.Exp(-t * 60));
+                    L[s0 + i] += v; R[s0 + i] += v;
+                }
+            int[] tones = minor ? new[] { 0, 3, 7, 12 } : new[] { 0, 4, 7, 12 };
+            foreach (var tn in tones)
+            {
+                double f = MidiHz(60 + tonic + tn);
+                for (int i = 0; i < (int)(o.RingOutSeconds * sr) && s0 + i < len; i++)
+                {
+                    double t = (double)i / sr;
+                    double env = Math.Min(1, t * 200) * Math.Exp(-t * 4.5 / o.RingOutSeconds);
+                    float v = 0.08f * (float)(env * (Math.Sin(2 * Math.PI * f * t) + 0.4 * Math.Sin(4 * Math.PI * f * t)));
+                    L[s0 + i] += v; R[s0 + i] += v;
                 }
             }
         }

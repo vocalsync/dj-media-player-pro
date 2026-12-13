@@ -7,6 +7,8 @@ public sealed class AppSettings
 {
     public string? SoundFontPath { get; set; }
     public bool PlayAlongEnabled { get; set; }
+    public bool SmartShuffle { get; set; }
+    public bool LoopSet { get; set; }
     public float PlayAlongLevel { get; set; } = 0.7f;
     public double Improvise { get; set; } = 0.35;
     public double Intensity { get; set; } = 0.7;

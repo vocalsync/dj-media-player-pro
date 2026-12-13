@@ -19,6 +19,10 @@ public sealed class MixSettings
     public bool RemixLayers { get; set; } = false;
     /// <summary>Chance (0..1) of starting a remix layer at each eligible phrase.</summary>
     public double RemixChance { get; set; } = 0.5;
+    /// <summary>After the last track, blend back into the first one (or start a new smart-shuffle round).</summary>
+    public bool LoopSet { get; set; }
+    /// <summary>Pick each next track live: the unplayed track with the smoothest transition from the current one.</summary>
+    public bool SmartShuffle { get; set; }
     /// <summary>Order the queue by key, tempo and energy instead of playing it as listed.</summary>
     public bool HarmonicOrder { get; set; } = true;
 }
@@ -33,6 +37,11 @@ public enum TransitionStyle
     ShortBlend,
     /// <summary>Tempos too far apart to beat-match: short filtered fade on the downbeat.</summary>
     QuickFade,
+    /// <summary>
+    /// The outgoing song ends on a held, ringing chord: keep counting its beats through the ring-out and drop the
+    /// next song so its first downbeat lands on the next "one".
+    /// </summary>
+    CatchTheOne,
 }
 
 public sealed class TransitionPlan
@@ -42,8 +51,10 @@ public sealed class TransitionPlan
     public double RampStartA { get; set; }
     /// <summary>Source time in track A where track B comes in.</summary>
     public double XfadeStartA { get; set; }
-    /// <summary>Source time in track A where track A is gone and the ramp is complete.</summary>
+    /// <summary>Source time in track A where track A is gone.</summary>
     public double XfadeEndA { get; set; }
+    /// <summary>Source time in track A where the tempo ramp is complete (defaults to <see cref="XfadeEndA"/>).</summary>
+    public double? RampEndA { get; set; }
     /// <summary>Source time in track B that lines up with <see cref="XfadeStartA"/> (a downbeat).</summary>
     public double StartB { get; set; }
     public double BpmA { get; init; }
@@ -62,7 +73,7 @@ public sealed class TransitionPlan
     public double MasterBpmAt(double posA)
     {
         if (!BeatSync) return BpmA;
-        double len = XfadeEndA - RampStartA;
+        double len = (RampEndA ?? XfadeEndA) - RampStartA;
         double t = len <= 0 ? 1 : Math.Clamp((posA - RampStartA) / len, 0, 1);
         t = t * t * (3 - 2 * t); // smoothstep: no sudden tempo jumps
         return BpmA + (MeetBpm - BpmA) * t;
@@ -108,6 +119,37 @@ public static class TransitionPlanner
         {
             meet = a.Bpm;
             style = TransitionStyle.QuickFade;
+        }
+
+        // "Catch the one": the song ends on a ringing chord, so count through it and land B on the next downbeat.
+        if (!forceBars.HasValue && style != TransitionStyle.QuickFade && a.HasRingOut)
+        {
+            double hit = a.BeatTime(a.RingOutBeat);
+            double catchAt = a.BeatTime(a.RingOutBeat + 4);
+            if (hit > earliestA + 1)
+            {
+                bool compatible = keyDist <= 1;
+                double xEndC = a.BeatTime(a.RingOutBeat + (compatible ? 12 : 6));
+                var endChord = a.Measures.Count > 0 ? a.Measures[^1].Chord : "";
+                return new TransitionPlan
+                {
+                    Style = TransitionStyle.CatchTheOne,
+                    RampStartA = Math.Max(Math.Max(earliestA, a.BarTime(a.MixInBar)), catchAt - s.RampSeconds),
+                    RampEndA = catchAt,
+                    XfadeStartA = catchAt,
+                    XfadeEndA = xEndC,
+                    StartB = b.BarTime(b.MixInBar),
+                    BpmA = a.Bpm,
+                    BpmB = bpmB,
+                    BeatMultiplier = mult,
+                    MeetBpm = meet,
+                    Bars = 1,
+                    KeyDistance = keyDist,
+                    Description = $"Catch the one: this song ends on a held chord ringing {a.RingOutSeconds:0.0}s; counting 2-3-4 through it " +
+                                  $"(tempo {a.Bpm:0.#} -> {meet:0.#} BPM), the next song drops on the following downbeat. " +
+                                  (compatible ? $"Keys fit ({a.Camelot} -> {b.Camelot}), so the chord rings on under it." : $"Keys clash ({a.Camelot} -> {b.Camelot}), so the ring is cut quickly."),
+                };
+            }
         }
 
         int bars = forceBars ?? style switch
@@ -197,6 +239,7 @@ public static class TransitionPlanner
         TransitionStyle.HarmonicMashup => "Harmonic mashup blend",
         TransitionStyle.ShortBlend => "Short blend",
         TransitionStyle.QuickFade => "Quick fade",
+        TransitionStyle.CatchTheOne => "Catch the one",
         _ => "Beat-matched blend",
     };
 }

@@ -8,8 +8,8 @@
 
     <!-- Toolbar -->
     <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" CornerRadius="8" Padding="10" Margin="0,0,0,10">
-      <DockPanel LastChildFill="False">
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+      <WrapPanel>
+        <StackPanel Orientation="Horizontal" Margin="0,2">
           <Button Content="Add folder…" Click="OnAddFolder"/>
           <Button Content="Add files…" Click="OnAddFiles"/>
           <Button Content="Clear" Click="OnClear"/>
@@ -27,7 +27,7 @@
           <ToggleButton x:Name="AdvancedToggle" Content="Advanced view" Padding="12,6" Checked="OnAdvancedToggled" Unchecked="OnAdvancedToggled"
                         ToolTip="Live waveforms, beat grid, song sections and mixer"/>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+        <StackPanel Orientation="Horizontal" Margin="0,2">
           <CheckBox x:Name="RemixCheck" Content="Remix layers" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"
                     ToolTip="Layer loops from other tracks in compatible keys over the playing track"/>
           <TextBlock Text="Ramp" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
@@ -46,7 +46,7 @@
             <ComboBoxItem Content="32 bars"/>
           </ComboBox>
         </StackPanel>
-      </DockPanel>
+      </WrapPanel>
     </Border>
 
     <!-- Status bar -->
@@ -210,6 +210,18 @@
             <Setter Property="BorderThickness" Value="0"/>
           </Style>
         </DataGrid.ColumnHeaderStyle>
+        <DataGrid.CellStyle>
+          <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Style.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter Property="Background" Value="#2F4A5C"/>
+                <Setter Property="Foreground" Value="#FFFFFF"/>
+              </Trigger>
+            </Style.Triggers>
+          </Style>
+        </DataGrid.CellStyle>
         <DataGrid.RowStyle>
           <Style TargetType="DataGridRow">
             <Style.Triggers>
@@ -238,6 +250,11 @@
           <TextBlock DockPanel.Dock="Top" Text="DJ DECISIONS" Foreground="{StaticResource Muted}" FontWeight="Bold" FontSize="11" Margin="0,0,0,6"/>
           <ListBox x:Name="LogList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Fg}"
                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.Resources>
+              <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2F4A5C"/>
+              <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#2F4A5C"/>
+              <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF"/>
+            </ListBox.Resources>
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2"/>

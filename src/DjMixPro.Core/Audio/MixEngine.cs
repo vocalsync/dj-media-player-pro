@@ -187,11 +187,29 @@ public sealed class MixEngine : ISampleProvider
     /// <summary>Start the transition to the next track at the next bar (beat-matched, short).</summary>
     public void MixNow() => _commands.Enqueue(() =>
     {
-        if (_a == null || _bStarted) return;
+        if (_a == null) { Emit("Mix now: nothing is playing yet."); return; }
+        if (_bStarted) { Emit("Mix now: already mixing into the next song."); return; }
         var next = NextTrack;
-        if (next?.Analysis == null || !TryGetClip(next, out _)) { Emit("Next track is still loading..."); return; }
-        PlanTransition(next, _a.PositionSeconds + 0.05, 4);
+        if (next == null) { Emit("Mix now: this is the last song in the set."); return; }
+        if (next.Analysis == null || !TryGetClip(next, out _))
+        {
+            // try again as soon as it has loaded
+            Emit($"Mix now: \"{next.Display}\" is still loading, mixing as soon as it's ready...");
+            _mixNowPending = true;
+            Preload(next);
+            return;
+        }
+        MixNowInto(next);
     });
+
+    private bool _mixNowPending;
+
+    private void MixNowInto(Track next)
+    {
+        _mixNowPending = false;
+        PlanTransition(next, _a!.PositionSeconds + 0.05, Math.Min(4, Math.Max(1, Settings.BlendBars)));
+        if (_plan != null) Emit($"Mix now: \"{next.Display}\" comes in at {Fmt(_plan.XfadeStartA)}.");
+    }
 
     /// <summary>Hard cut to the next track.</summary>
     public void Skip() => _commands.Enqueue(() =>
@@ -219,7 +237,7 @@ public sealed class MixEngine : ISampleProvider
     {
         _a = _b = _layer = null;
         _fading.Clear();
-        _plan = null; _bStarted = false; _postRamp = false; _layerPlan = null;
+        _plan = null; _bStarted = false; _postRamp = false; _layerPlan = null; _mixNowPending = false;
         _pendingStart = false;
     }
 
@@ -401,6 +419,7 @@ public sealed class MixEngine : ISampleProvider
         var aA = A.Analysis;
         double posA = A.PositionSeconds;
 
+        if (_mixNowPending && !_bStarted && NextTrack is { Analysis: not null } pending && TryGetClip(pending, out _)) MixNowInto(pending);
         if (_plan == null && !_bStarted) TryPlanNext(posA);
         if (Settings.RemixLayers && _layerPlan == null && _layer == null) ChooseLayer();
 

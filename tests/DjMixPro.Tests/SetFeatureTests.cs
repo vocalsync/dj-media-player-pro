@@ -37,6 +37,38 @@ public class SetFeatureTests
         return log;
     }
 
+    [Theory]
+    [InlineData(126.0)]
+    [InlineData(124.0)]
+    public void MixNowStartsTheTransitionRightAway(double bpmB)
+    {
+        var (a, ca) = Make("a", 124, 21);
+        var (b, cb) = Make("b", bpmB, 16);
+        var clips = new Dictionary<string, AudioClip> { [a.Path] = ca, [b.Path] = cb };
+        var e = new MixEngine(new MixSettings(), 3) { OfflineMode = true, Decoder = (p, _) => clips[p] };
+        var log = new List<string>();
+        e.Log += log.Add;
+        e.Play(new List<Track> { a, b });
+        var buf = new float[1024];
+        double t = 0, pressedAt = 20, droppedAt = -1, swappedAt = -1;
+        bool pressed = false;
+        while (!e.IsFinished && t < 120)
+        {
+            if (!pressed && t >= pressedAt) { e.MixNow(); pressed = true; }
+            e.Read(buf, 0, buf.Length);
+            t += 512.0 / 44100;
+            var st = e.Status;
+            if (droppedAt < 0 && st.InTransition) droppedAt = t;
+            if (swappedAt < 0 && st.Current == b) swappedAt = t;
+        }
+        foreach (var l in log) _out.WriteLine(l);
+        _out.WriteLine($"pressed at {pressedAt}s, next song in at {droppedAt:0.00}s, fully in at {swappedAt:0.00}s");
+        Assert.Contains(log, l => l.StartsWith("Mix now:"));
+        double bar = 4 * 60 / 124.0;
+        Assert.InRange(droppedAt - pressedAt, 0, 2 * bar + 0.1); // next bar line (one more if the tempo has to ramp)
+        Assert.InRange(swappedAt - droppedAt, 0, 4 * bar + 0.2);
+    }
+
     [Fact]
     public void DetectsAHeldRingingFinalChord()
     {

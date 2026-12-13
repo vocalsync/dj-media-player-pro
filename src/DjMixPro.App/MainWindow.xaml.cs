@@ -259,7 +259,11 @@ public partial class MainWindow : Window
         _output!.Play();
     }
 
-    private void OnMixNow(object sender, RoutedEventArgs e) => _engine.MixNow();
+    private void OnMixNow(object sender, RoutedEventArgs e)
+    {
+        _engine.MixNow();
+        StatusText.Text = "Mix now: the next song comes in at the next bar line (see the log for the exact time).";
+    }
     private void OnSkip(object sender, RoutedEventArgs e) => _engine.Skip();
     private void OnStop(object sender, RoutedEventArgs e) => _engine.Stop();
 

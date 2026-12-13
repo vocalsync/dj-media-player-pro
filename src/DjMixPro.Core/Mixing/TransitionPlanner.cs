@@ -189,7 +189,16 @@ public static class TransitionPlanner
         if (structure.Length == 0 && phrase >= a.MixInBar && startBar - phrase <= 4) startBar = phrase;
 
         int earliestBar = (int)Math.Ceiling(Math.Max(0, (earliestA - a.BarTime(0)) / (4 * a.BeatPeriod)));
-        if (startBar < earliestBar)
+        if (forceBars.HasValue)
+        {
+            // "Mix now": start at the next bar line. If the tempo has to move, give the ramp one bar first
+            // so the next song still comes in at its own tempo.
+            bool needsRamp = style != TransitionStyle.QuickFade && Math.Abs(meet - a.Bpm) > 0.05;
+            startBar = earliestBar + (needsRamp ? 1 : 0);
+            if (startBar >= a.BarCount) startBar = Math.Max(0, a.BarCount - 1);
+            bars = Math.Max(1, Math.Min(bars, a.BarCount - startBar));
+        }
+        else if (startBar < earliestBar)
         {
             startBar = earliestBar;
             bars = Math.Max(1, Math.Min(bars, a.BarCount - startBar));

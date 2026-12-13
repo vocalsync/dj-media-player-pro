@@ -66,6 +66,34 @@ public sealed class MixEngine : ISampleProvider
 
     /// <summary>Master output level before the limiter (headroom for overlapping tracks).</summary>
     public float MasterGain { get; set; } = 0.9f;
+    /// <summary>Level of the music (decks and remix layers) under the play-along, 0..1. Changes are smoothed.</summary>
+    public float MusicLevel { get; set; } = 1f;
+    private float _musicGain = 1f;
+
+    /// <summary>
+    /// Music vs. play-along balance, 0..1. At 0.5 both play at full level; towards 0 the play-along fades out,
+    /// towards 1 the music fades out (play along on your own).
+    /// </summary>
+    public void SetBalance(double balance)
+    {
+        balance = Math.Clamp(balance, 0, 1);
+        MusicLevel = (float)Math.Min(1, 2 * (1 - balance));
+        PlayAlong.OutputGain = (float)Math.Min(1, 2 * balance);
+    }
+
+    private void ApplyMusicLevel(int n)
+    {
+        float target = PlayAlong.Enabled ? Math.Clamp(MusicLevel, 0f, 1f) : 1f; // with the play-along off the music is always full
+        if (target == 1f && _musicGain == 1f) return;
+        float step = (target - _musicGain) / n;
+        for (int i = 0; i < n; i++)
+        {
+            _musicGain += step;
+            _mixL[i] *= _musicGain;
+            _mixR[i] *= _musicGain;
+        }
+        _musicGain = target;
+    }
 
     private List<Track> _queue = new();
     private int _index = -1;
@@ -79,6 +107,7 @@ public sealed class MixEngine : ISampleProvider
     private double _bAnchor;       // intended beat offset between B and A
     private double _postRampFrom = 1, _postRampStart, _postRampEnd;
     private bool _postRamp;
+    private double _nudgeA;
 
     private RemixLayerPlan? _layerPlan;
     private double _layerStartBeatA, _layerAnchor;
@@ -113,6 +142,13 @@ public sealed class MixEngine : ISampleProvider
     public bool OfflineMode { get; set; }
 
     public MixStatus Status => Volatile.Read(ref _status);
+
+    /// <summary>True while the track is audible on a deck or remix layer (its analysis must not be swapped then).</summary>
+    public bool IsTrackInUse(Track t)
+    {
+        var a = _a; var b = _b; var layer = _layer;
+        return a?.Track == t || (b?.Track == t && _bStarted) || layer?.Track == t;
+    }
 
     /// <summary>Decoder used to load tracks. Replaceable for tests.</summary>
     public Func<string, CancellationToken, AudioClip> Decoder { get; set; } = AudioDecoder.Decode;
@@ -358,7 +394,7 @@ public sealed class MixEngine : ISampleProvider
         if (_a == null)
         {
             if (_pendingStart) TryStartCurrent();
-            if (_a == null) { PlayAlong.Render(_mixL, _mixR, n, null, null, 0, 0, 0); return; }
+            if (_a == null) { ApplyMusicLevel(n); PlayAlong.Render(_mixL, _mixR, n, null, null, 0, 0, 0); return; }
         }
 
         var A = _a;
@@ -380,8 +416,10 @@ public sealed class MixEngine : ISampleProvider
             if (t >= 1) _postRamp = false;
         }
         else tempoA = 1;
-        A.Tempo = tempoA;
         double master = aA.Bpm * tempoA;
+        // Phase lock: while both play, the outgoing song is nudged (at most 2%) to stay on the incoming
+        // song's beat. The incoming song itself is never stretched.
+        A.Tempo = _bStarted && _plan is { BeatSync: true } ? tempoA * (1 + _nudgeA) : tempoA;
 
         // ---- faders / EQ
         if (_plan != null && _bStarted && _b != null) ApplyBlend(A, _b, _plan, _plan.Progress(posA));
@@ -404,15 +442,13 @@ public sealed class MixEngine : ISampleProvider
             }
             else
             {
-                double baseTempo = master / _plan.BpmB;
-                double nudge = 0;
+                _b.Tempo = IncomingTempo(_plan, master);
                 if (_plan.BeatSync)
                 {
                     double err = Wrap(_b.Analysis.BeatAt(_b.PositionSeconds) * _plan.BeatMultiplier - aA.BeatAt(posA) - _bAnchor);
-                    nudge = Math.Clamp(-err * 30 / master, -0.02, 0.02);
+                    _nudgeA = Math.Clamp(err * 30 / master, -0.02, 0.02);
                     _phaseErrorMs = err * 60000 / master;
                 }
-                _b.Tempo = baseTempo * (1 + nudge);
                 bStartPos = _b.PositionSeconds;
                 _b.MixInto(_mixL, _mixR, _tmpL, _tmpR, null, 0, n);
                 bEndPos = _b.PositionSeconds;
@@ -423,6 +459,7 @@ public sealed class MixEngine : ISampleProvider
         RunLayer(A, posA, posAEnd, master, n);
 
         // ---- SF2 play-along follows whichever track leads the mix
+        ApplyMusicLevel(n);
         if (_bStarted && _b != null && _plan != null && !double.IsNaN(bStartPos)
             && (_plan.Progress(posAEnd) >= 0.5 || _plan.Style == TransitionStyle.CatchTheOne))
             PlayAlong.Render(_mixL, _mixR, n, _b.Analysis, _b.Track.Path, _b.Analysis.BeatAt(bStartPos), _b.Analysis.BeatAt(bEndPos), master);
@@ -514,12 +551,24 @@ public sealed class MixEngine : ISampleProvider
             b.EqLow = 0;
             b.Volume = 0;
         }
-        b.Tempo = master / plan.BpmB;
+        b.Tempo = IncomingTempo(plan, master);
+        _nudgeA = 0;
         _bStarted = true;
         _bAnchor = b.Analysis.BeatAt(plan.StartB) * plan.BeatMultiplier - _a!.Analysis.BeatAt(plan.XfadeStartA);
         if (_layer != null) { _fading.Add(_layer); _layer = null; }
         Emit($"Dropping in \"{b.Track.Display}\" on the downbeat at {Fmt(plan.XfadeStartA)}.");
         b.MixInto(_mixL, _mixR, _tmpL, _tmpR, null, at, n - at);
+    }
+
+    /// <summary>
+    /// The incoming song plays at its own tempo: the outgoing song has already ramped to it. Only if a
+    /// "Mix now" leaves too little time to finish the ramp does it follow the master clock for a moment.
+    /// </summary>
+    private static double IncomingTempo(TransitionPlan plan, double master)
+    {
+        if (!plan.BeatSync) return 1;
+        double t = master / plan.BpmB;
+        return Math.Abs(t - 1) < 1e-4 ? 1 : t;
     }
 
     private static void ApplyBlend(Deck a, Deck b, TransitionPlan plan, double p)
@@ -575,7 +624,7 @@ public sealed class MixEngine : ISampleProvider
         _fading.Add(old);
         b.Volume = 1; b.EqLow = b.EqMid = b.EqHigh = 1;
 
-        double tempoB = plan.MeetBpm / plan.BpmB;
+        double tempoB = b.Tempo;
         if (Math.Abs(tempoB - 1) > 0.001)
         {
             _postRamp = true;

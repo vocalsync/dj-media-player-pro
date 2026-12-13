@@ -26,11 +26,49 @@ public class AnalysisTests
         double phaseErr = ((a.FirstBeat - leadIn) % beat + beat * 1.5) % beat - beat / 2;
         double downbeatTime = a.BarTime(0);
         double barErr = ((downbeatTime - leadIn) % (4 * beat) + 4 * beat * 1.5) % (4 * beat) - 2 * beat;
-        _out.WriteLine($"bpm {a.Bpm} (want {bpm}) phase err {phaseErr * 1000:0.0} ms, bar err {barErr * 1000:0} ms, key {a.KeyName} {a.Camelot} (want {Camelot.KeyName(key)}), energy {a.Energy}, bars {a.MixInBar}-{a.MixOutBar}/{a.BarCount}");
+        _out.WriteLine($"bpm {a.Bpm} (want {bpm}) phase err {phaseErr * 1000:0.0} ms, bar err {barErr * 1000:0} ms, key {a.KeyName} {a.Camelot} (want {Camelot.KeyName(key)}), energy {a.Energy}, alt {a.HalfTimeRatio}, bars {a.MixInBar}-{a.MixOutBar}/{a.BarCount}");
         Assert.InRange(a.Bpm, bpm - 0.05, bpm + 0.05);
         Assert.InRange(Math.Abs(phaseErr), 0, 0.012);
         Assert.InRange(Math.Abs(barErr), 0, 0.02);
         Assert.Equal(Camelot.KeyName(key), a.KeyName);
+    }
+
+    [Theory]
+    [InlineData(82.0, 0.0)]
+    [InlineData(90.0, 0.31)]
+    [InlineData(74.0, 0.6)]
+    public void HipHopTempoIsNotDoubled(double bpm, double leadIn)
+    {
+        var clip = DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = bpm, Key = 21, Bars = 32, LeadIn = leadIn, HipHop = true });
+        var a = new TrackAnalyzer().Analyze(clip);
+        double beat = 60 / bpm;
+        double phaseErr = ((a.FirstBeat - leadIn) % beat + beat * 1.5) % beat - beat / 2;
+        double barErr = ((a.BarTime(0) - leadIn) % (4 * beat) + 4 * beat * 1.5) % (4 * beat) - 2 * beat;
+        _out.WriteLine($"bpm {a.Bpm} (want {bpm}) half-time ratio {a.HalfTimeRatio} phase err {phaseErr * 1000:0.0} ms bar err {barErr * 1000:0} ms");
+        Assert.InRange(a.Bpm, bpm - 0.05, bpm + 0.05);
+        Assert.InRange(Math.Abs(phaseErr), 0, 0.012);
+        Assert.InRange(Math.Abs(barErr), 0, 0.02);
+    }
+
+    [Fact]
+    public void ForcedBpmHalvesOrDoublesByHand()
+    {
+        var clip = DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = 128, Bars = 24 });
+        var half = new TrackAnalyzer(new AnalyzerSettings { ForcedBpm = 64 }).Analyze(clip);
+        Assert.InRange(half.Bpm, 63.95, 64.05);
+        var dbl = new TrackAnalyzer(new AnalyzerSettings { ForcedBpm = 256 }).Analyze(clip);
+        Assert.InRange(dbl.Bpm, 255.95, 256.05);
+    }
+
+    [Fact]
+    public void HalfAndDoubleTimeAreMixedWithoutRamping()
+    {
+        var a = new TrackAnalysis { Bpm = 82, Key = 21, Duration = 200 };
+        var b = new TrackAnalysis { Bpm = 164, Key = 21, Duration = 200 };
+        var p = TransitionPlanner.Plan(a, b, new MixSettings());
+        Assert.Equal(0.5, p.BeatMultiplier);
+        Assert.InRange(p.MeetBpm, 81.99, 82.01);
+        Assert.NotEqual(TransitionStyle.QuickFade, p.Style);
     }
 
     [Fact]

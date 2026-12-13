@@ -87,4 +87,42 @@ public class StretcherTests
         Assert.True(errs.Max() < 3.0, $"max beat error {errs.Max():0.0} ms");
         Assert.True(ts.Splices < 20 * 5, $"{ts.Splices} splices");
     }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(0.9)]
+    [InlineData(0.97)]
+    [InlineData(1.04)]
+    [InlineData(1.12)]
+    public void StretchingNeverDoublesAHit(double tempo)
+    {
+        // A splice that repeats a drum hit is heard as a flam / "doubling". Count every beat marker that sounds:
+        // there must be exactly one per beat, with nothing echoing a few milliseconds after it.
+        const double bpm = 122;
+        var clip = DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = bpm, Bars = 16, MarkerHz = 3000 });
+        var ts = new TimeStretcher(clip) { Tempo = tempo };
+        double period = 60.0 / bpm * AudioClip.SampleRate;
+        ts.SetBeatGrid(0, period);
+        ts.Seek(0);
+        int n = 20 * AudioClip.SampleRate;
+        var l = new float[n]; var r = new float[n]; var pos = new double[n];
+        ts.Read(l, r, pos, 0, n);
+        // Same detector on the original audio over the same stretch of music: the hit count must match
+        // (beat marker plus off-beat hat per beat); a doubled hit would add extra ones.
+        int srcLen = (int)pos[n - 1];
+        int hits = CountHits(l, n), srcHits = CountHits(clip.Left, srcLen);
+        Assert.InRange(hits, srcHits - 1, srcHits + 1);
+    }
+
+    private static int CountHits(float[] x, int n)
+    {
+        var f = new[] { Biquad.HighPass(44100, 2700, 4), Biquad.LowPass(44100, 3300, 4) };
+        var env = new float[n]; float e = 0;
+        for (int i = 0; i < n; i++) { float v = f[1].Process(f[0].Process(x[i])); e = Math.Max(Math.Abs(v), e * 0.995f); env[i] = e; }
+        float max = env.Max();
+        int hits = 0;
+        // short hold-off (8 ms) so a doubled hit right after the first one is counted too
+        for (int i = 1; i < n; i++) if (env[i] > 0.3f * max && env[i - 1] <= 0.3f * max) { hits++; i += 350; }
+        return hits;
+    }
 }

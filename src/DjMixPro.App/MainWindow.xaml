@@ -39,9 +39,10 @@
                   ValueChanged="OnSettingsChanged" IsSnapToTickEnabled="True" TickFrequency="2"/>
           <TextBlock x:Name="RampText" Text="30 s" Width="36" VerticalAlignment="Center"/>
           <TextBlock Text="Max tempo" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
-          <Slider x:Name="TempoSlider" Width="80" Minimum="2" Maximum="16" Value="8" VerticalAlignment="Center"
+          <Slider x:Name="TempoSlider" Width="80" Minimum="2" Maximum="20" Value="12" VerticalAlignment="Center"
+                  ToolTip="How far the outgoing song may speed up or slow down to meet the next song's tempo. The next song always starts at its own tempo; songs further apart get a quick fade."
                   ValueChanged="OnSettingsChanged" IsSnapToTickEnabled="True" TickFrequency="1"/>
-          <TextBlock x:Name="TempoText" Text="±8%" Width="36" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TempoText" Text="±12%" Width="36" VerticalAlignment="Center"/>
           <TextBlock Text="Blend" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
           <ComboBox x:Name="BlendCombo" Width="80" SelectedIndex="1" SelectionChanged="OnSettingsChanged" VerticalAlignment="Center">
             <ComboBoxItem Content="4 bars"/>
@@ -129,11 +130,20 @@
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/>
               <ColumnDefinition Width="16"/>
-              <ColumnDefinition Width="260"/>
+              <ColumnDefinition Width="300"/>
             </Grid.ColumnDefinitions>
             <StackPanel x:Name="PartsPanel" Grid.Column="0"/>
             <StackPanel Grid.Column="2">
-              <DockPanel Margin="0,2"><TextBlock Text="Level" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaLevel" Minimum="0" Maximum="1.5" Value="0.7" ValueChanged="OnPlayAlongSlider"/></DockPanel>
+              <TextBlock Text="MUSIC  vs.  PLAY-ALONG" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,0,0,2"/>
+              <DockPanel Margin="0,0,0,2">
+                <TextBlock Text="Music" Width="50" Foreground="{StaticResource Fg}" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Right" Text="Play-along" Margin="6,0,0,0" Foreground="{StaticResource Fg}" VerticalAlignment="Center"/>
+                <Slider x:Name="PaBalance" Minimum="0" Maximum="1" Value="0.5" Ticks="0.5" TickPlacement="BottomRight"
+                        SmallChange="0.05" LargeChange="0.1" ValueChanged="OnBalanceChanged" MouseDoubleClick="OnBalanceReset"
+                        ToolTip="Slide left to hear more of the music, right to hear more of the play-along. Both are at full level in the middle. Double-click to centre."/>
+              </DockPanel>
+              <TextBlock x:Name="BalanceText" Foreground="{StaticResource Muted}" FontSize="11" HorizontalAlignment="Center" Margin="0,0,0,8" Text="Music 100%  ·  Play-along 100%"/>
+              <DockPanel Margin="0,2"><TextBlock Text="Band level" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaLevel" Minimum="0" Maximum="1.5" Value="0.7" ValueChanged="OnPlayAlongSlider"/></DockPanel>
               <DockPanel Margin="0,2"><TextBlock Text="Improvise" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaImprovise" Minimum="0" Maximum="1" Value="0.35" ValueChanged="OnPlayAlongSlider"/></DockPanel>
               <DockPanel Margin="0,2"><TextBlock Text="Intensity" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaIntensity" Minimum="0" Maximum="1" Value="0.7" ValueChanged="OnPlayAlongSlider"/></DockPanel>
               <DockPanel Margin="0,2"><TextBlock Text="Humanize" Width="80" Foreground="{StaticResource Muted}"/><Slider x:Name="PaHumanize" Minimum="0" Maximum="1" Value="0.5" ValueChanged="OnPlayAlongSlider"/></DockPanel>
@@ -206,6 +216,15 @@
                 SelectionMode="Extended" HeadersVisibility="Column" GridLinesVisibility="None"
                 Background="{StaticResource Panel}" RowBackground="{StaticResource Panel}" AlternatingRowBackground="#22252B"
                 Foreground="{StaticResource Fg}" BorderThickness="0" MouseDoubleClick="OnRowDoubleClick" KeyDown="OnGridKeyDown">
+        <DataGrid.ContextMenu>
+          <ContextMenu Opened="OnTrackMenuOpened">
+            <MenuItem x:Name="MenuHalfBpm" Header="Tempo ÷2 (half time)" Click="OnHalfBpm"/>
+            <MenuItem x:Name="MenuDoubleBpm" Header="Tempo ×2 (double time)" Click="OnDoubleBpm"/>
+            <MenuItem x:Name="MenuRedetectBpm" Header="Re-detect tempo" Click="OnRedetectBpm"/>
+            <Separator/>
+            <MenuItem Header="Play from here" Click="OnPlay"/>
+          </ContextMenu>
+        </DataGrid.ContextMenu>
         <DataGrid.ColumnHeaderStyle>
           <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="{StaticResource Panel2}"/>

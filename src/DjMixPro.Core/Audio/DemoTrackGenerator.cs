@@ -27,6 +27,11 @@ public static class DemoTrackGenerator
         public (string label, int bars)[]? Form { get; init; }
         /// <summary>End with one final hit on a downbeat whose chord rings out for this many seconds (0 = no ring-out).</summary>
         public double RingOutSeconds { get; init; }
+        /// <summary>
+        /// Hip-hop / backbeat groove instead of four-on-the-floor: kick on 1 and 3 plus a soft kick on the "and" of 2,
+        /// snare on 2 and 4, straight 8th-note hats, bass on the kicks. Used to test half/double tempo detection.
+        /// </summary>
+        public bool HipHop { get; init; }
     }
 
     public static readonly (string label, int bars)[] PopForm =
@@ -77,6 +82,33 @@ public static class DemoTrackGenerator
 
             // kick
             float kAmp = noKick ? 0f : (inBar == 0 ? 0.9f : 0.7f) * (chorus ? 1.1f : label == "verse" ? 0.8f : 1f);
+            if (o.HipHop && inBar % 2 == 1)
+            {
+                // snare on the backbeat: body tone + noise burst
+                float sPrev = 0;
+                for (int i = 0; i < (int)(0.18 * sr) && s0 + i < len; i++)
+                {
+                    double t = (double)i / sr;
+                    float n = (float)(rng.NextDouble() * 2 - 1);
+                    float hp = n - 0.6f * sPrev; sPrev = n;
+                    float v = 0.35f * (float)(Math.Exp(-t * 22) * (0.7 * hp + 0.6 * Math.Sin(2 * Math.PI * 190 * t)));
+                    L[s0 + i] += v; R[s0 + i] += v;
+                }
+                kAmp = 0f;
+            }
+            if (o.HipHop && inBar == 1 && !noKick)
+            {
+                // ghost kick on the "and" of 2
+                int g0 = (int)((t0 + beat / 2) * sr);
+                double gph = 0;
+                for (int i = 0; i < (int)(0.25 * sr) && g0 + i < len; i++)
+                {
+                    double t = (double)i / sr;
+                    gph += 2 * Math.PI * (45 + 110 * Math.Exp(-t * 30)) / sr;
+                    float v = 0.35f * (float)(Math.Sin(gph) * Math.Exp(-t * 12));
+                    L[g0 + i] += v; R[g0 + i] += v;
+                }
+            }
             double ph = 0;
             for (int i = 0; i < (int)(0.35 * sr) && s0 + i < len; i++)
             {
@@ -94,15 +126,18 @@ public static class DemoTrackGenerator
                     float v = 0.12f * (float)(Math.Sin(2 * Math.PI * o.MarkerHz * t) * Math.Exp(-t * 60));
                     L[s0 + i] += v; R[s0 + i] += v;
                 }
-            // off-beat hat
+            // off-beat hat (hip-hop: straight 8ths, on and off the beat)
             int h0 = (int)((t0 + beat / 2) * sr);
-            float prev = 0;
-            for (int i = 0; i < (int)(0.05 * sr) && h0 + i < len; i++)
+            foreach (int hs in o.HipHop ? new[] { s0, h0 } : new[] { h0 })
             {
-                float n = (float)(rng.NextDouble() * 2 - 1);
-                float hp = n - prev; prev = n;
-                float v = 0.12f * hp * (float)Math.Exp(-(double)i / sr * 70);
-                L[h0 + i] += v; R[h0 + i] += v * 0.8f;
+                float prev = 0;
+                for (int i = 0; i < (int)(0.05 * sr) && hs + i < len; i++)
+                {
+                    float n = (float)(rng.NextDouble() * 2 - 1);
+                    float hp = n - prev; prev = n;
+                    float v = 0.12f * hp * (float)Math.Exp(-(double)i / sr * 70);
+                    L[hs + i] += v; R[hs + i] += v * 0.8f;
+                }
             }
 
             if (drumsOnly) continue;
@@ -124,7 +159,9 @@ public static class DemoTrackGenerator
                 }
             }
             if (label == "breakdown") goto chords;
-            // bass on the off-beats (root, octave 2)
+            if (o.HipHop && inBar % 2 == 1) goto chords;
+            // bass on the off-beats (root, octave 2); hip-hop: on the kicks
+            if (o.HipHop) h0 = s0;
             double bf = MidiHz(36 + ((chordRoot % 12) + 12) % 12);
             for (int i = 0; i < (int)(beat / 2 * sr) && h0 + i < len; i++)
             {

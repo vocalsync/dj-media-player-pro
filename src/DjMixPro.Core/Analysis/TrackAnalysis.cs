@@ -5,7 +5,7 @@ namespace DjMixPro.Core.Analysis;
 /// <summary>Everything the auto-DJ knows about a track. Times are in seconds of the original audio.</summary>
 public sealed class TrackAnalysis
 {
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
     public int Version { get; set; } = CurrentVersion;
     /// <summary>The music file this song map describes.</summary>
     public string? SourceFile { get; set; }
@@ -17,6 +17,10 @@ public sealed class TrackAnalysis
     /// <summary>Index (0-3) of the first beat that is a bar downbeat.</summary>
     public int DownbeatOffset { get; set; }
     public double BeatConfidence { get; set; }
+    /// <summary>Weaker-to-stronger ratio of alternating beats at the double-time reading (low = half-time song).</summary>
+    public double HalfTimeRatio { get; set; } = 1;
+    /// <summary>True when the user set this tempo by hand (halved or doubled).</summary>
+    public bool BpmOverridden { get; set; }
 
     public int Key { get; set; } = -1;
     public double KeyConfidence { get; set; }

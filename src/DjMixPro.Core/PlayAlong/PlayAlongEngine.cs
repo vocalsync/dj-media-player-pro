@@ -41,6 +41,9 @@ public sealed class PlayAlongEngine
     public bool Enabled { get; set; }
     /// <summary>Output level of the play-along in the mix (0..1).</summary>
     public float Level { get; set; } = 0.7f;
+    /// <summary>Extra gain from the music / play-along balance (0..1), smoothed while rendering.</summary>
+    public float OutputGain { get; set; } = 1f;
+    private float _outGain = 1f;
     public double Improvise { get; set; } = 0.35;
     public double Intensity { get; set; } = 0.7;
     /// <summary>0..1: random velocity and timing variation, like a human player.</summary>
@@ -172,8 +175,13 @@ public sealed class PlayAlongEngine
             if (len > 0)
             {
                 synth.Render(_l.AsSpan(0, len), _r.AsSpan(0, len));
-                float lv = Level;
-                for (int i = 0; i < len; i++) { mixL[pos + i] += _l[i] * lv; mixR[pos + i] += _r[i] * lv; }
+                float g0 = _outGain, g1 = _outGain + (Math.Clamp(OutputGain, 0f, 1f) - _outGain) * len / n;
+                _outGain = g1;
+                for (int i = 0; i < len; i++)
+                {
+                    float lv = Level * (g0 + (g1 - g0) * i / len);
+                    mixL[pos + i] += _l[i] * lv; mixR[pos + i] += _r[i] * lv;
+                }
                 pos = next;
             }
         }

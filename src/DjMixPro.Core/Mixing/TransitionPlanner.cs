@@ -13,8 +13,11 @@ public sealed class MixSettings
     public int HarmonicBlendBars { get; set; } = 16;
     /// <summary>Crossfade length in bars when the keys clash. Kept short so the chords barely overlap.</summary>
     public int ClashBlendBars { get; set; } = 4;
-    /// <summary>Largest tempo change applied to a single track, as a fraction (0.08 = +/-8%).</summary>
-    public double MaxTempoChange { get; set; } = 0.08;
+    /// <summary>
+    /// Largest tempo change the outgoing song makes to meet the next one, as a fraction (0.12 = +/-12%).
+    /// The incoming song always starts at its own tempo; songs further apart get a quick fade instead.
+    /// </summary>
+    public double MaxTempoChange { get; set; } = 0.12;
     /// <summary>Layer loops from other tracks in compatible keys on top of the current track.</summary>
     public bool RemixLayers { get; set; } = false;
     /// <summary>Chance (0..1) of starting a remix layer at each eligible phrase.</summary>
@@ -102,18 +105,14 @@ public static class TransitionPlanner
         double max = s.MaxTempoChange;
         int keyDist = Camelot.Distance(a.Key, b.Key);
 
+        // The outgoing song does all the tempo work: it ramps to the next song's own tempo before the
+        // next song comes in, so the next song always starts (and stays) at its original speed.
         TransitionStyle style;
         double meet;
         if (Math.Abs(ratio - 1) <= max)
         {
-            meet = bpmB; // A is ramped all the way to B's tempo; B plays untouched
+            meet = bpmB;
             style = keyDist <= 1 ? TransitionStyle.HarmonicMashup : keyDist >= 3 ? TransitionStyle.ShortBlend : TransitionStyle.BeatMatchedBlend;
-        }
-        else if (Math.Abs(ratio - 1) <= 2 * max)
-        {
-            // Too far for A alone: A goes as far as it may, B starts stretched and eases back afterwards.
-            meet = a.Bpm * (ratio > 1 ? 1 + max : 1 - max);
-            style = keyDist >= 3 ? TransitionStyle.ShortBlend : TransitionStyle.BeatMatchedBlend;
         }
         else
         {
@@ -198,7 +197,8 @@ public static class TransitionPlanner
         double xStart = a.BarTime(startBar);
         double xEnd = a.BarTime(startBar + bars);
         xEnd = Math.Min(xEnd, a.Duration);
-        double rampStart = Math.Max(Math.Max(earliestA, a.BarTime(a.MixInBar)), xEnd - s.RampSeconds);
+        // The ramp ends where B comes in.
+        double rampStart = Math.Max(Math.Max(earliestA, a.BarTime(a.MixInBar)), xStart - s.RampSeconds);
         if (style == TransitionStyle.QuickFade) rampStart = xStart;
 
         double startB = b.BarTime(b.MixInBar);
@@ -213,7 +213,7 @@ public static class TransitionPlanner
         string desc = style switch
         {
             TransitionStyle.QuickFade => $"Quick fade ({a.Bpm:0.#} -> {b.Bpm:0.#} BPM is too far to beat-match), {keyText}",
-            _ => $"{StyleName(style)} over {bars} bars: tempo {a.Bpm:0.#} -> {meet:0.#} BPM across the last {xEnd - rampStart:0}s, " +
+            _ => $"{StyleName(style)} over {bars} bars: tempo {a.Bpm:0.#} -> {meet:0.#} BPM over {xStart - rampStart:0}s before the next song comes in at its own tempo, " +
                  $"{a.Camelot} -> {b.Camelot} ({keyText}).{structure}",
         };
 
@@ -221,6 +221,7 @@ public static class TransitionPlanner
         {
             Style = style,
             RampStartA = rampStart,
+            RampEndA = xStart,
             XfadeStartA = xStart,
             XfadeEndA = xEnd,
             StartB = startB,

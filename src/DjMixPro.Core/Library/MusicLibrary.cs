@@ -65,8 +65,21 @@ public sealed class MusicLibrary
     {
         var cached = TryLoadCached(path);
         if (cached != null) return cached;
+        // A tempo the user halved or doubled by hand survives re-analysis after an app update.
+        var old = TryLoadCached(path, anyVersion: true);
+        if (old is { BpmOverridden: true }) return AnalyzeWithBpm(path, old.Bpm, ct);
         var clip = AudioDecoder.Decode(path, ct);
         var a = _analyzer.Analyze(clip, ct);
+        Save(path, a);
+        return a;
+    }
+
+    /// <summary>Re-analyzes a file at a tempo the user chose (e.g. half or double the detected one) and saves it.</summary>
+    public TrackAnalysis AnalyzeWithBpm(string path, double bpm, CancellationToken ct = default)
+    {
+        var clip = AudioDecoder.Decode(path, ct);
+        var a = new TrackAnalyzer(new AnalyzerSettings { ForcedBpm = bpm }).Analyze(clip, ct);
+        a.BpmOverridden = true;
         Save(path, a);
         return a;
     }
@@ -91,14 +104,14 @@ public sealed class MusicLibrary
     public string SongMapPath(string musicFile) => CachePath(musicFile);
     public string Folder => _cacheDir;
 
-    public TrackAnalysis? TryLoadCached(string path)
+    public TrackAnalysis? TryLoadCached(string path, bool anyVersion = false)
     {
         try
         {
             var p = CachePath(path);
             if (!File.Exists(p)) return null;
             var a = JsonSerializer.Deserialize<TrackAnalysis>(File.ReadAllText(p), JsonOptions);
-            return a?.Version == TrackAnalysis.CurrentVersion ? a : null;
+            return anyVersion || a?.Version == TrackAnalysis.CurrentVersion ? a : null;
         }
         catch { return null; }
     }

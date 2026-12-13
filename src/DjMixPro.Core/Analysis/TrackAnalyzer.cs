@@ -10,6 +10,15 @@ public sealed class AnalyzerSettings
     public double MaxBpm { get; set; } = 175;
     /// <summary>Snap to a whole BPM when it fits the beats almost as well (most DJ music is produced at integer tempos).</summary>
     public bool SnapToIntegerBpm { get; set; } = true;
+    /// <summary>
+    /// After the search, a tempo whose every other beat is weak (hi-hats only, as in hip-hop or R&amp;B heard
+    /// at double speed) is halved, as long as the result stays at or above this. 0 disables halving.
+    /// </summary>
+    public double HalfTimeMinBpm { get; set; } = 60;
+    /// <summary>Off-beat to on-beat strength ratio below which the tempo is halved.</summary>
+    public double HalfTimeRatio { get; set; } = 0.55;
+    /// <summary>Use this tempo (only fine-tuned and phase-aligned) instead of detecting one. Set when the user halves or doubles a track's BPM.</summary>
+    public double? ForcedBpm { get; set; }
 }
 
 /// <summary>
@@ -46,8 +55,17 @@ public sealed class TrackAnalyzer
         var low = Normalize(lowOnset);
         var env = new float[full.Length];
         for (int i = 0; i < env.Length; i++) env[i] = full[i] + 2 * low[i];
-        double bpm = EstimateTempo(env);
+        double bpm = _s.ForcedBpm ?? EstimateTempo(env);
         (bpm, double phaseFrames, double conf) = RefineGrid(env, bpm);
+        if (_s.ForcedBpm == null && _s.HalfTimeMinBpm > 0 && bpm / 2 >= _s.HalfTimeMinBpm)
+        {
+            // Octave check: at the true tempo every beat carries a kick or snare; at double speed
+            // every other "beat" is only a hi-hat. If so, the song is really half this tempo.
+            double ratio = AlternateBeatRatio(env, bpm, phaseFrames);
+            a.HalfTimeRatio = Math.Round(ratio, 3);
+            if (ratio < _s.HalfTimeRatio)
+                (bpm, phaseFrames, conf) = RefineGrid(env, bpm / 2);
+        }
         a.Bpm = Math.Round(bpm, 2);
         a.BeatConfidence = conf;
 
@@ -236,6 +254,29 @@ public sealed class TrackAnalyzer
 
         double conf = total > 0 ? Math.Clamp(bestScore / (total / bins) / 8.0, 0, 1) : 0;
         return (bestBpm, bestPhase, conf);
+    }
+
+    /// <summary>
+    /// Mean onset strength on the weaker of the two alternating sets of beats divided by the stronger one.
+    /// Near 1 for four-on-the-floor; low when every other beat is empty (double-time reading of a slower song).
+    /// </summary>
+    private static double AlternateBeatRatio(float[] env, double bpm, double phaseFrames)
+    {
+        double period = 60 * Fps / bpm;
+        var sum = new double[2];
+        var cnt = new int[2];
+        for (int k = 0; ; k++)
+        {
+            int f = (int)Math.Round(phaseFrames + k * period);
+            if (f + 2 >= env.Length) break;
+            double v = 0;
+            for (int d = -2; d <= 2; d++) if (f + d >= 0) v = Math.Max(v, env[f + d]);
+            sum[k & 1] += v; cnt[k & 1]++;
+        }
+        if (cnt[0] == 0 || cnt[1] == 0) return 1;
+        double m0 = sum[0] / cnt[0], m1 = sum[1] / cnt[1];
+        double hi = Math.Max(m0, m1);
+        return hi > 0 ? Math.Min(m0, m1) / hi : 1;
     }
 
     private static (double score, double phaseFrames) Fold(float[] env, double bpm, double[] hist, int bins)

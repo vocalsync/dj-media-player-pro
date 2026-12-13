@@ -10,6 +10,8 @@ public sealed class AppSettings
     public bool SmartShuffle { get; set; }
     public bool LoopSet { get; set; }
     public float PlayAlongLevel { get; set; } = 0.7f;
+    /// <summary>Music vs. play-along balance: 0 = music only, 0.5 = both full, 1 = play-along only.</summary>
+    public double Balance { get; set; } = 0.5;
     public double Improvise { get; set; } = 0.35;
     public double Intensity { get; set; } = 0.7;
     public double Humanize { get; set; } = 0.5;

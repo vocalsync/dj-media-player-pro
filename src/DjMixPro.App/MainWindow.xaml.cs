@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using DjMixPro.Core.Analysis;
 using DjMixPro.Core.Audio;
 using DjMixPro.Core.Library;
 using DjMixPro.Core.Mixing;
@@ -30,7 +31,7 @@ public sealed class TrackRow : INotifyPropertyChanged
     public int Number { get => _number; set { _number = value; Changed(); } }
     public string Title => Track.Title;
     public string Artist => Track.Artist;
-    public string Bpm => Track.Analysis is { } a ? a.Bpm.ToString("0.0") : "";
+    public string Bpm => Track.Analysis is { } a ? a.Bpm.ToString("0.0") + (a.BpmOverridden ? " *" : "") : "";
     public string Key => Track.Analysis?.KeyName ?? "";
     public string Camelot => Track.Analysis?.Camelot ?? "";
     public string Energy => Track.Analysis?.Energy.ToString() ?? "";
@@ -180,6 +181,62 @@ public partial class MainWindow : Window
         _engine.UpdateQueue(_rows.Select(x => x.Track).ToList());
     }
 
+    // ------------------------------------------------------------------ tempo override (right-click menu)
+
+    private List<TrackRow> SelectedEditableRows() =>
+        TrackGrid.SelectedItems.Cast<TrackRow>().Where(r => r.Track.Analysis != null && !_engine.IsTrackInUse(r.Track)).ToList();
+
+    private void OnTrackMenuOpened(object sender, RoutedEventArgs e)
+    {
+        bool any = SelectedEditableRows().Count > 0;
+        MenuHalfBpm.IsEnabled = MenuDoubleBpm.IsEnabled = any;
+        MenuRedetectBpm.IsEnabled = any && SelectedEditableRows().Any(r => r.Track.Analysis!.BpmOverridden);
+    }
+
+    private void OnHalfBpm(object sender, RoutedEventArgs e) => _ = SetTempoAsync(bpm => bpm / 2);
+    private void OnDoubleBpm(object sender, RoutedEventArgs e) => _ = SetTempoAsync(bpm => bpm * 2);
+    private void OnRedetectBpm(object sender, RoutedEventArgs e) => _ = SetTempoAsync(null);
+
+    /// <summary>Re-analyzes the selected tracks at a new tempo (or detects it again) and saves their song maps.</summary>
+    private async Task SetTempoAsync(Func<double, double>? change)
+    {
+        var rows = SelectedEditableRows();
+        if (rows.Count == 0)
+        {
+            StatusText.Text = "Pick one or more analyzed tracks that aren't playing right now.";
+            return;
+        }
+        foreach (var r in rows)
+        {
+            var old = r.Track.Analysis!;
+            r.State = "Analyzing";
+            try
+            {
+                var path = r.Track.Path;
+                var a = await Task.Run(() =>
+                {
+                    if (change != null) return _library.AnalyzeWithBpm(path, change(old.Bpm));
+                    var fresh = new TrackAnalyzer().Analyze(AudioDecoder.Decode(path));
+                    _library.Save(path, fresh);
+                    return fresh;
+                });
+                r.Track.Analysis = a;
+                r.State = "Ready";
+                r.Refresh();
+                AddLog($"{r.Title}: tempo {old.Bpm:0.0} → {a.Bpm:0.0} BPM{(a.BpmOverridden ? " (set by hand)" : "")}.");
+            }
+            catch (Exception ex)
+            {
+                r.State = "Error";
+                AddLog($"{r.Title}: couldn't change the tempo ({ex.Message}).");
+            }
+        }
+        _engine.UpdateQueue(_rows.Select(x => x.Track).ToList());
+        _engine.ReconsiderNext();
+    }
+
+    private void AddLog(string msg) => _pendingLog.Enqueue($"{DateTime.Now:HH:mm:ss}  {msg}");
+
     private void Renumber()
     {
         for (int i = 0; i < _rows.Count; i++) _rows[i].Number = i + 1;
@@ -265,6 +322,9 @@ public partial class MainWindow : Window
                 part.Enabled = pref.Enabled; part.Bank = pref.Bank; part.Program = pref.Program; part.Volume = pref.Volume;
             }
         PaLevel.Value = pa.Level; PaImprovise.Value = pa.Improvise; PaIntensity.Value = pa.Intensity; PaHumanize.Value = pa.Humanize;
+        PaBalance.Value = _app.Balance;
+        _engine.SetBalance(_app.Balance);
+        UpdateBalanceText();
         Keyboard.IsActive = pa.IsNoteActive;
         _paInit = true;
         PlayAlongCheck.IsChecked = _app.PlayAlongEnabled;
@@ -361,6 +421,25 @@ public partial class MainWindow : Window
         var pa = _engine.PlayAlong;
         pa.Level = (float)PaLevel.Value; pa.Improvise = PaImprovise.Value; pa.Intensity = PaIntensity.Value; pa.Humanize = PaHumanize.Value;
         SavePlayAlong();
+    }
+
+    private void OnBalanceChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_paInit) return;
+        _engine.SetBalance(PaBalance.Value);
+        _app.Balance = PaBalance.Value;
+        UpdateBalanceText();
+        SavePlayAlong();
+    }
+
+    private void OnBalanceReset(object sender, MouseButtonEventArgs e) => PaBalance.Value = 0.5;
+
+    private void UpdateBalanceText()
+    {
+        double b = PaBalance.Value;
+        int music = (int)Math.Round(100 * Math.Min(1, 2 * (1 - b)));
+        int band = (int)Math.Round(100 * Math.Min(1, 2 * b));
+        BalanceText.Text = $"Music {music}%  ·  Play-along {band}%";
     }
 
     private void SavePlayAlong()

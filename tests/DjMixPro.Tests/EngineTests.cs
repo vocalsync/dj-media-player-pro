@@ -76,14 +76,19 @@ public class EngineTests
         _out.WriteLine($"max phase error during blends: {maxErr:0.00} ms");
         Assert.True(maxErr < 5, $"phase error {maxErr} ms");
 
-        // 3. First transition: tempo ramps from 124 to 128 over ~30 s, ending when track A leaves.
+        // 3. First transition: track A ramps from 124 to 128 over ~30 s and is there by the time track B comes in.
         int swap = r.Statuses.FindIndex(x => x.s.Current == tracks[1]);
         var before = r.Statuses.Take(swap).ToList();
         double rampStartT = before.First(x => x.s.Current == tracks[0] && x.s.CurrentBpm > 124.01).t;
-        double swapT = r.Statuses[swap].t;
-        _out.WriteLine($"ramp {rampStartT:0.0}s -> {swapT:0.0}s ({swapT - rampStartT:0.0}s), bpm before swap {before[^1].s.CurrentBpm:0.00}");
-        Assert.InRange(swapT - rampStartT, 26, 31);
+        int bIn = before.FindIndex(x => x.s.InTransition);
+        double bInT = before[bIn].t;
+        _out.WriteLine($"ramp {rampStartT:0.0}s -> B in at {bInT:0.0}s ({bInT - rampStartT:0.0}s), bpm as B comes in {before[bIn].s.CurrentBpm:0.00}");
+        Assert.InRange(bInT - rampStartT, 26, 31);
+        Assert.InRange(before[bIn].s.CurrentBpm, 127.9, 128.1);
         Assert.InRange(before[^1].s.CurrentBpm, 127.9, 128.1);
+        // The incoming song is never stretched: it plays at its own tempo from its first beat.
+        foreach (var x in r.Statuses.Where(x => x.s.InTransition && x.s.DeckB != null && x.s.Plan is { BeatSync: true }))
+            Assert.InRange(x.s.DeckB!.Tempo, 0.99999, 1.00001);
         Assert.Equal(TransitionStyle.HarmonicMashup, before.Last(x => x.s.Plan != null).s.Plan!.Style); // Am -> Em = 8A -> 9A
 
         // 4. Second transition clashes (9A -> 2A): short blend.
@@ -98,8 +103,9 @@ public class EngineTests
         Assert.True(on2.Count > 10 && on3.Count > 10, $"{on2.Count} {on3.Count}");
         var diffs = on3.Select(t3 => on2.Min(t2 => Math.Abs(t2 - t3))).ToList();
         _out.WriteLine($"marker offsets: median {Median(diffs) * 1000:0.0} ms, max {diffs.Max() * 1000:0.0} ms over {diffs.Count} beats");
-        Assert.True(Median(diffs) < 0.006);
-        Assert.True(diffs.Max() < 0.015);
+        // tight enough that the two songs' drums never flam ("doubling")
+        Assert.True(Median(diffs) < 0.002);
+        Assert.True(diffs.Max() < 0.006);
     }
 
     [Fact]

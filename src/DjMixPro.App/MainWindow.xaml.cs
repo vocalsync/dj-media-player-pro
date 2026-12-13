@@ -64,7 +64,9 @@ public partial class MainWindow : Window
         TrackGrid.ItemsSource = _rows;
         LogList.ItemsSource = _log;
 
-        _engine = new MixEngine(_settings);
+        _engine = new MixEngine(_settings) { ComputeWaveforms = true };
+        WaveB.Accent = Color.FromRgb(0xFF, 0x9F, 0x1C);
+        WaveL.Accent = Color.FromRgb(0xC7, 0x7D, 0xFF);
         _engine.Log += msg => _pendingLog.Enqueue($"{DateTime.Now:HH:mm:ss}  {msg}");
         _engine.TrackAnalyzed += t => _library.Save(t.Path, t.Analysis!);
 
@@ -228,6 +230,80 @@ public partial class MainWindow : Window
         _settings.ClashBlendBars = Math.Min(4, _settings.BlendBars);
         RampText.Text = $"{RampSlider.Value:0} s";
         TempoText.Text = $"±{TempoSlider.Value:0}%";
+    }
+
+    // ------------------------------------------------------------------ advanced view
+
+    private void OnAdvancedToggled(object sender, RoutedEventArgs e)
+    {
+        bool adv = AdvancedToggle.IsChecked == true;
+        AdvancedPanel.Visibility = adv ? Visibility.Visible : Visibility.Collapsed;
+        SimpleDecks.Visibility = adv ? Visibility.Collapsed : Visibility.Visible;
+        if (adv) CompositionTarget.Rendering += OnRenderFrame;
+        else CompositionTarget.Rendering -= OnRenderFrame;
+    }
+
+    private void OnRenderFrame(object? sender, EventArgs e)
+    {
+        var s = _engine.Status;
+        Show(WaveA, s.DeckA);
+        Show(WaveL, s.Layer);
+        if (s.DeckB != null) Show(WaveB, s.DeckB);
+        else if (s.Next?.Analysis != null)
+        {
+            // cue the next track at its mix-in point
+            WaveB.Analysis = s.Next.Analysis;
+            WaveB.Waveform = _engine.GetWaveform(s.Next);
+            WaveB.Position = s.Plan?.StartB ?? s.Next.Analysis.BarTime(s.Next.Analysis.MixInBar);
+            WaveB.Level = 0.3;
+            WaveB.InvalidateVisual();
+        }
+        else Show(WaveB, null);
+
+        AdvATitle.Text = s.DeckA?.Track.Display ?? "—";
+        AdvAInfo.Text = s.DeckA is { } da ? Info(da) : "";
+        AdvBTitle.Text = (s.DeckB?.Track ?? s.Next)?.Display ?? "—";
+        AdvBInfo.Text = s.DeckB is { } db ? Info(db) : s.Next?.Analysis is { } na ? $"{na.Bpm:0.0} BPM  {na.Camelot}  cued" : "";
+        AdvLTitle.Text = s.LayerDescription ?? "(no remix layer playing)";
+
+        MasterBpm.Text = s.DeckA != null ? $"{s.CurrentBpm:0.00}" : "—";
+        PhaseText.Text = s.InTransition ? $"master BPM · beat sync {s.PhaseErrorMs:+0.0;-0.0} ms" : "master BPM";
+        Strip(s.DeckA, FaderA, EqAHi, EqAMid, EqALow);
+        Strip(s.DeckB, FaderB, EqBHi, EqBMid, EqBLow);
+        Strip(s.Layer, FaderL, EqLHi, EqLMid, EqLLow);
+
+        if (s.DeckA?.Track.Analysis is { } a)
+        {
+            int bar = (int)Math.Floor((a.BeatAt(s.DeckA.Position) - a.DownbeatOffset) / 4);
+            int beat = (int)Math.Floor(a.BeatAt(s.DeckA.Position) - a.DownbeatOffset) - bar * 4;
+            ChordText.Text = bar >= 0 && bar < a.Measures.Count && beat is >= 0 and < 4 && a.Measures[bar].BeatChords.Length == 4
+                ? $"chord {a.Measures[bar].BeatChords[beat]}" : "";
+        }
+        else ChordText.Text = "";
+    }
+
+    private void Show(WaveformView v, DeckStatus? d)
+    {
+        v.Analysis = d?.Track.Analysis;
+        v.Waveform = d != null ? _engine.GetWaveform(d.Track) : null;
+        v.Position = d?.Position ?? 0;
+        v.Level = d?.Volume ?? 0;
+        v.InvalidateVisual();
+    }
+
+    private static string Info(DeckStatus d)
+    {
+        var a = d.Track.Analysis!;
+        int bar = (int)Math.Floor((a.BeatAt(d.Position) - a.DownbeatOffset) / 4);
+        var sec = a.SectionAt(bar);
+        string tempo = Math.Abs(d.Tempo - 1) < 0.0005 ? "" : $" ({(d.Tempo - 1) * 100:+0.0;-0.0}%)";
+        return $"{a.Bpm * d.Tempo:0.0} BPM{tempo}  {a.Camelot}  {(sec != null ? sec.Label + "  " : "")}-{Fmt(a.Duration - d.Position)}";
+    }
+
+    private static void Strip(DeckStatus? d, ProgressBar fader, ProgressBar hi, ProgressBar mid, ProgressBar low)
+    {
+        fader.Value = d?.Volume ?? 0;
+        hi.Value = d?.High ?? 0; mid.Value = d?.Mid ?? 0; low.Value = d?.Low ?? 0;
     }
 
     // ------------------------------------------------------------------ display

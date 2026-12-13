@@ -16,6 +16,7 @@ two tracks meet at the same BPM, without changing pitch.
 | **Beat-aligned blends** | The next track drops in on a downbeat; a phase-locked loop keeps it within a fraction of a millisecond of the playing track. Bass is swapped half way like on a DJ mixer. |
 | **Structure-aware mix points** | Blends play the outgoing track's outro under the incoming track's intro, so the new verse/drop lands exactly when the old track ends. |
 | **Harmonic mixing** | Tracks in the same or neighbouring Camelot keys get long "mashup" blends; clashing keys get short blends with the incoming melody held back. "Order harmonically" sorts the queue by key, tempo and energy. |
+| **Advanced view** | Live scrolling waveforms per deck (low / mid / high bands in different colours), beat grid with bar numbers, song sections along the top, whole-track overview, the cued next track, the remix layer, and a mixer showing faders, EQ, master BPM, beat-sync error and the current chord. |
 | **Remix layers** | Optional: 8-bar loops from the chorus of other tracks in compatible keys are layered (bass removed, beat-locked) over the verses/bridges of the playing track. |
 
 Analysis results are cached as readable JSON in `%LocalAppData%\DjMixPro\analysis\<song>.<id>.json`.

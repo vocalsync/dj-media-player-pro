@@ -6,6 +6,12 @@ using NAudio.Wave;
 
 namespace DjMixPro.Core.Audio;
 
+public sealed record DeckStatus(Track Track, double Position, double Tempo, float Volume, float Low, float Mid, float High)
+{
+    public static DeckStatus? Of(Deck? d) => d == null ? null
+        : new DeckStatus(d.Track, d.PositionSeconds, d.Tempo, d.CurrentGain, d.EqLow, d.EqMid, d.EqHigh);
+}
+
 /// <summary>What the UI shows. A copy is taken at the end of every audio block.</summary>
 public sealed record MixStatus
 {
@@ -26,6 +32,10 @@ public sealed record MixStatus
     public double BeatPhase { get; init; }
     /// <summary>Beat alignment error of the incoming track during a blend, in milliseconds.</summary>
     public double PhaseErrorMs { get; init; }
+    /// <summary>Mixer state per deck: current track, position, volume and EQ (A = playing, B = incoming, Layer = remix loop).</summary>
+    public DeckStatus? DeckA { get; init; }
+    public DeckStatus? DeckB { get; init; }
+    public DeckStatus? Layer { get; init; }
 }
 
 /// <summary>
@@ -41,6 +51,7 @@ public sealed class MixEngine : ISampleProvider
 
     private readonly ConcurrentQueue<Action> _commands = new();
     private readonly Dictionary<string, Task<AudioClip>> _clips = new();
+    private readonly ConcurrentDictionary<string, WaveformData> _waveforms = new();
     private readonly object _clipLock = new();
     private readonly TrackAnalyzer _analyzer = new();
     private readonly Random _rng;
@@ -85,6 +96,12 @@ public sealed class MixEngine : ISampleProvider
     public event Action<string>? Log;
     /// <summary>Raised (on a worker thread) when a track had to be analysed on the fly.</summary>
     public event Action<Track>? TrackAnalyzed;
+
+    /// <summary>Compute display waveforms when tracks load (for the advanced view).</summary>
+    public bool ComputeWaveforms { get; set; }
+
+    /// <summary>Display waveform of a loaded track, or null.</summary>
+    public WaveformData? GetWaveform(Track t) => _waveforms.TryGetValue(t.Path, out var w) ? w : null;
 
     /// <summary>When true (offline rendering) the engine waits for tracks to load instead of playing on.</summary>
     public bool OfflineMode { get; set; }
@@ -177,6 +194,7 @@ public sealed class MixEngine : ISampleProvider
             _clips[t.Path] = Task.Run(() =>
             {
                 var clip = Decoder(t.Path, CancellationToken.None);
+                if (ComputeWaveforms) _waveforms.TryAdd(t.Path, WaveformData.Compute(clip));
                 if (t.Analysis == null)
                 {
                     t.Analysis = _analyzer.Analyze(clip);
@@ -221,6 +239,7 @@ public sealed class MixEngine : ISampleProvider
         lock (_clipLock)
             foreach (var k in _clips.Keys.Where(k => !keep.Contains(k)).ToList())
                 if (_clips[k].IsCompleted) _clips.Remove(k);
+        foreach (var k in _waveforms.Keys.Where(k => !keep.Contains(k)).ToList()) _waveforms.TryRemove(k, out _);
     }
 
     private void Emit(string msg) => Log?.Invoke(msg);
@@ -585,6 +604,9 @@ public sealed class MixEngine : ISampleProvider
             Finished = _finished && a == null,
             BeatPhase = a != null ? a.Analysis.BeatAt(a.PositionSeconds) : 0,
             PhaseErrorMs = _bStarted ? _phaseErrorMs : 0,
+            DeckA = DeckStatus.Of(a),
+            DeckB = _bStarted ? DeckStatus.Of(_b) : null,
+            Layer = DeckStatus.Of(_layer),
         };
         Volatile.Write(ref _status, s);
     }

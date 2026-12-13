@@ -1,0 +1,30 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Test
+        run: dotnet test tests/DjMixPro.Tests -c Release
+      - name: Publish app (self-contained, single exe)
+        run: >
+          dotnet publish src/DjMixPro.App -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/DjMixPro
+      - name: Publish command-line tool
+        run: >
+          dotnet publish src/DjMixPro.Cli -c Release -r win-x64 --self-contained true
+          -p:PublishSingleFile=true -o publish/DjMixPro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DjMixPro-win-x64
+          path: publish/DjMixPro

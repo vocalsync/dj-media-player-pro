@@ -1,0 +1,156 @@
+<Window x:Class="DjMixPro.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DJ Media Player Pro" Height="820" Width="1280" MinWidth="980" MinHeight="640"
+        Background="{StaticResource Bg}" AllowDrop="True" Drop="OnDrop">
+  <DockPanel Margin="12">
+
+    <!-- Toolbar -->
+    <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+          <Button Content="Add folder…" Click="OnAddFolder"/>
+          <Button Content="Add files…" Click="OnAddFiles"/>
+          <Button Content="Clear" Click="OnClear"/>
+          <Button Content="Order harmonically" Click="OnOrder" ToolTip="Sort the list by key (Camelot), tempo and energy"/>
+          <Rectangle Width="1" Fill="#3A3F47" Margin="8,2"/>
+          <Button x:Name="PlayButton" Style="{StaticResource PrimaryButton}" Content="▶  Start mix" Click="OnPlay"/>
+          <Button Content="Mix now" Click="OnMixNow" ToolTip="Blend into the next track from the next bar"/>
+          <Button Content="Skip" Click="OnSkip" ToolTip="Cut straight to the next track"/>
+          <Button Content="■ Stop" Click="OnStop"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+          <CheckBox x:Name="RemixCheck" Content="Remix layers" Checked="OnSettingsChanged" Unchecked="OnSettingsChanged"
+                    ToolTip="Layer loops from other tracks in compatible keys over the playing track"/>
+          <TextBlock Text="Ramp" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
+          <Slider x:Name="RampSlider" Width="90" Minimum="8" Maximum="64" Value="30" VerticalAlignment="Center"
+                  ValueChanged="OnSettingsChanged" IsSnapToTickEnabled="True" TickFrequency="2"/>
+          <TextBlock x:Name="RampText" Text="30 s" Width="36" VerticalAlignment="Center"/>
+          <TextBlock Text="Max tempo" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
+          <Slider x:Name="TempoSlider" Width="80" Minimum="2" Maximum="16" Value="8" VerticalAlignment="Center"
+                  ValueChanged="OnSettingsChanged" IsSnapToTickEnabled="True" TickFrequency="1"/>
+          <TextBlock x:Name="TempoText" Text="±8%" Width="36" VerticalAlignment="Center"/>
+          <TextBlock Text="Blend" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
+          <ComboBox x:Name="BlendCombo" Width="80" SelectedIndex="1" SelectionChanged="OnSettingsChanged" VerticalAlignment="Center">
+            <ComboBoxItem Content="4 bars"/>
+            <ComboBoxItem Content="8 bars"/>
+            <ComboBoxItem Content="16 bars"/>
+            <ComboBoxItem Content="32 bars"/>
+          </ComboBox>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Status bar -->
+    <TextBlock x:Name="StatusText" DockPanel.Dock="Bottom" Foreground="{StaticResource Muted}" Margin="2,8,0,0"
+               Text="Drop music files or a folder here, or use Add folder."/>
+
+    <!-- Decks -->
+    <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+
+      <Border Grid.Column="0" Background="{StaticResource Panel}" CornerRadius="8" Padding="16">
+        <StackPanel>
+          <TextBlock Text="NOW PLAYING" Foreground="{StaticResource Accent}" FontWeight="Bold" FontSize="11"/>
+          <TextBlock x:Name="NowTitle" Text="—" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <TextBlock x:Name="NowBpm" Text="0.0" FontSize="34" FontWeight="Bold"/>
+            <TextBlock Text=" BPM" FontSize="14" VerticalAlignment="Bottom" Margin="0,0,12,6" Foreground="{StaticResource Muted}"/>
+            <TextBlock x:Name="NowTempo" Text="" FontSize="14" VerticalAlignment="Bottom" Margin="0,0,16,6" Foreground="{StaticResource Accent2}"/>
+            <Border Background="{StaticResource Panel2}" CornerRadius="4" Padding="8,2" VerticalAlignment="Bottom" Margin="0,0,0,6">
+              <TextBlock x:Name="NowKey" Text="—" FontWeight="SemiBold"/>
+            </Border>
+          </StackPanel>
+          <StackPanel x:Name="BeatDots" Orientation="Horizontal" Margin="0,6,0,6">
+            <Ellipse Width="12" Height="12" Margin="0,0,6,0" Fill="#3A3F47"/>
+            <Ellipse Width="12" Height="12" Margin="0,0,6,0" Fill="#3A3F47"/>
+            <Ellipse Width="12" Height="12" Margin="0,0,6,0" Fill="#3A3F47"/>
+            <Ellipse Width="12" Height="12" Margin="0,0,6,0" Fill="#3A3F47"/>
+          </StackPanel>
+          <ProgressBar x:Name="NowProgress" Height="6" Maximum="1" Foreground="{StaticResource Accent}" Background="{StaticResource Panel2}" BorderThickness="0"/>
+          <TextBlock x:Name="NowTime" Text="0:00 / 0:00" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
+          <TextBlock x:Name="NowSection" Text="" Foreground="{StaticResource Fg}" Margin="0,4,0,0"/>
+          <TextBlock x:Name="LayerText" Text="" Foreground="{StaticResource Accent2}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="8" Padding="16">
+        <StackPanel>
+          <TextBlock Text="UP NEXT" Foreground="{StaticResource Accent2}" FontWeight="Bold" FontSize="11"/>
+          <TextBlock x:Name="NextTitle" Text="—" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+          <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+            <TextBlock x:Name="NextBpm" Text="" FontSize="22" FontWeight="Bold"/>
+            <TextBlock x:Name="NextTempo" Text="" FontSize="14" VerticalAlignment="Bottom" Margin="10,0,16,3" Foreground="{StaticResource Accent2}"/>
+            <Border Background="{StaticResource Panel2}" CornerRadius="4" Padding="8,2" VerticalAlignment="Bottom" Margin="0,0,0,3">
+              <TextBlock x:Name="NextKey" Text="—" FontWeight="SemiBold"/>
+            </Border>
+          </StackPanel>
+          <TextBlock x:Name="PlanText" Text="" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,10,0,8"/>
+          <ProgressBar x:Name="BlendProgress" Height="6" Maximum="1" Foreground="{StaticResource Accent2}" Background="{StaticResource Panel2}" BorderThickness="0"/>
+          <TextBlock x:Name="BlendText" Text="" Foreground="{StaticResource Muted}" Margin="0,4,0,0"/>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- Library + log -->
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="3*"/>
+        <ColumnDefinition Width="12"/>
+        <ColumnDefinition Width="2*"/>
+      </Grid.ColumnDefinitions>
+      <DataGrid x:Name="TrackGrid" Grid.Column="0" AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                SelectionMode="Extended" HeadersVisibility="Column" GridLinesVisibility="None"
+                Background="{StaticResource Panel}" RowBackground="{StaticResource Panel}" AlternatingRowBackground="#22252B"
+                Foreground="{StaticResource Fg}" BorderThickness="0" MouseDoubleClick="OnRowDoubleClick" KeyDown="OnGridKeyDown">
+        <DataGrid.ColumnHeaderStyle>
+          <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="{StaticResource Panel2}"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+          </Style>
+        </DataGrid.ColumnHeaderStyle>
+        <DataGrid.RowStyle>
+          <Style TargetType="DataGridRow">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </DataGrid.RowStyle>
+        <DataGrid.Columns>
+          <DataGridTextColumn Header="#" Binding="{Binding Number}" Width="36"/>
+          <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="2*"/>
+          <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="*"/>
+          <DataGridTextColumn Header="BPM" Binding="{Binding Bpm}" Width="60"/>
+          <DataGridTextColumn Header="Key" Binding="{Binding Key}" Width="50"/>
+          <DataGridTextColumn Header="Camelot" Binding="{Binding Camelot}" Width="64"/>
+          <DataGridTextColumn Header="Energy" Binding="{Binding Energy}" Width="56"/>
+          <DataGridTextColumn Header="Length" Binding="{Binding Length}" Width="56"/>
+          <DataGridTextColumn Header="Status" Binding="{Binding State}" Width="90"/>
+        </DataGrid.Columns>
+      </DataGrid>
+
+      <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="8" Padding="10">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="DJ DECISIONS" Foreground="{StaticResource Muted}" FontWeight="Bold" FontSize="11" Margin="0,0,0,6"/>
+          <ListBox x:Name="LogList" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Fg}"
+                   ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,2"/>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</Window>

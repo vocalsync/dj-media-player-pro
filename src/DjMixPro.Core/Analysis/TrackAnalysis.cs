@@ -1,0 +1,51 @@
+using DjMixPro.Core.Mixing;
+
+namespace DjMixPro.Core.Analysis;
+
+/// <summary>Everything the auto-DJ knows about a track. Times are in seconds of the original audio.</summary>
+public sealed class TrackAnalysis
+{
+    public const int CurrentVersion = 4;
+    public int Version { get; set; } = CurrentVersion;
+    /// <summary>The music file this song map describes.</summary>
+    public string? SourceFile { get; set; }
+
+    public double Duration { get; set; }
+    public double Bpm { get; set; }
+    /// <summary>Time of the first beat at or after 0 s.</summary>
+    public double FirstBeat { get; set; }
+    /// <summary>Index (0-3) of the first beat that is a bar downbeat.</summary>
+    public int DownbeatOffset { get; set; }
+    public double BeatConfidence { get; set; }
+
+    public int Key { get; set; } = -1;
+    public double KeyConfidence { get; set; }
+
+    /// <summary>1 (chill) to 10 (peak time).</summary>
+    public int Energy { get; set; }
+    /// <summary>RMS level of each bar (linear).</summary>
+    public float[] BarRms { get; set; } = Array.Empty<float>();
+    /// <summary>Share of each bar's energy below ~200 Hz (kick and bass).</summary>
+    public float[] BarBassRatio { get; set; } = Array.Empty<float>();
+    /// <summary>Bar index where the music starts (skipping leading silence).</summary>
+    public int MixInBar { get; set; }
+    /// <summary>Bar index (exclusive) where the music has faded or the outro ends.</summary>
+    public int MixOutBar { get; set; }
+
+    /// <summary>Every measure of the song: timing, tempo, chords per beat, energy and section.</summary>
+    public List<Measure> Measures { get; set; } = new();
+    /// <summary>Song sections (intro, verse, pre-chorus, chorus, bridge, breakdown, outro) with their lengths in measures.</summary>
+    public List<Section> Sections { get; set; } = new();
+
+    public Section? SectionAt(int bar) => Sections.FirstOrDefault(s => bar >= s.StartMeasure && bar < s.EndMeasure);
+
+    public double BeatPeriod => 60.0 / Bpm;
+    public string Camelot => Mixing.Camelot.Code(Key);
+    public string KeyName => Mixing.Camelot.KeyName(Key);
+    public double BeatTime(double beatIndex) => FirstBeat + beatIndex * BeatPeriod;
+    public double BarTime(int bar) => BeatTime(DownbeatOffset + 4 * bar);
+    public int BarCount => BarRms.Length;
+
+    /// <summary>Fractional beat index at a given time.</summary>
+    public double BeatAt(double time) => (time - FirstBeat) / BeatPeriod;
+}

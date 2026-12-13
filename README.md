@@ -1,0 +1,65 @@
+# DJ Media Player Pro
+
+A native Windows 10/11 player that mixes a pool of WAV, MP3 and FLAC files the way a DJ would:
+every track blends into the next on the beat, with the tempo ramped over the last 30 seconds so the
+two tracks meet at the same BPM, without changing pitch.
+
+## What it does
+
+| Feature | How |
+|---|---|
+| **Tempo and beat grid** | Spectral-flux onset detection, kick-weighted, autocorrelation tempo estimate, then a fine search that folds the onsets over one beat to find the exact BPM and beat phase. Downbeats from kick strength and chord changes. |
+| **Key detection** | Chromagram correlated with Krumhansl-Kessler major/minor profiles, shown as key name and Camelot code (8A, 9B...). |
+| **Song map (per-measure JSON)** | Every measure: start time, tempo, chord on each beat, main chord, energy, bass share and section. Sections (intro, verse, pre-chorus, chorus, bridge, breakdown, outro) with their length in measures, found by bar-by-bar self-similarity and labelled by repetition, loudness and position. |
+| **Tempo ramp** | Over the last 30 s of each track (configurable), the playing track is sped up or slowed down to the next track's BPM, with a smooth S-curve. If the gap is larger than the max tempo change (8% by default), both tracks meet half way and the new track eases back to its own tempo. |
+| **Time-stretch without pitch shift** | Built-in WSOLA time-stretcher that reports which source sample is playing at every output sample, so tracks stay phase-locked while their tempo moves. |
+| **Beat-aligned blends** | The next track drops in on a downbeat; a phase-locked loop keeps it within a fraction of a millisecond of the playing track. Bass is swapped half way like on a DJ mixer. |
+| **Structure-aware mix points** | Blends play the outgoing track's outro under the incoming track's intro, so the new verse/drop lands exactly when the old track ends. |
+| **Harmonic mixing** | Tracks in the same or neighbouring Camelot keys get long "mashup" blends; clashing keys get short blends with the incoming melody held back. "Order harmonically" sorts the queue by key, tempo and energy. |
+| **Remix layers** | Optional: 8-bar loops from the chorus of other tracks in compatible keys are layered (bass removed, beat-locked) over the verses/bridges of the playing track. |
+
+Analysis results are cached as readable JSON in `%LocalAppData%\DjMixPro\analysis\<song>.<id>.json`.
+
+## Why this stack
+
+C# / .NET 8 with WPF and NAudio: native on Windows 10/11, no extra runtime when published self-contained,
+WASAPI audio output with low latency, and MP3/FLAC decoding through Windows Media Foundation (built into Windows).
+The time-stretcher is written in-house instead of wrapping SoundTouch because exact beat-locking needs to know
+the source position of every output sample, which black-box stretchers hide behind internal latency.
+
+## Projects
+
+- `src/DjMixPro.Core` - analysis, time-stretching, mixing engine (portable .NET 8 library)
+- `src/DjMixPro.App` - the Windows app (WPF)
+- `src/DjMixPro.Cli` - `djmix` command line: `analyze <folder>`, `render <folder> <out.wav> [--remix]`, `demo <folder>`
+- `tests/DjMixPro.Tests` - tests on synthetic tracks with known tempo, key and song form
+
+## Build
+
+Download the `DjMixPro-win-x64` artifact from the latest **Build** run in GitHub Actions, unzip, run `DjMixPro.exe`.
+
+Or build yourself with the .NET 8 SDK on Windows:
+
+```
+dotnet test
+dotnet publish src/DjMixPro.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+```
+
+## Using it
+
+1. **Add folder…** (or drag files/folders onto the window). Tracks are analysed in the background.
+2. Optionally **Order harmonically**.
+3. **Start mix**. Double-click a track to start from it. **Mix now** blends into the next track from the next bar; **Skip** cuts.
+4. Settings: tempo-ramp length, max tempo change, blend length, remix layers.
+
+## Known limits
+
+- Tempo is assumed constant within a track (true for most electronic and pop music); the song map stores a BPM per measure so variable tempo maps can be added.
+- Section labels are heuristic. They are reliable for clearly structured songs, less so for through-composed music.
+- MP3/FLAC decoding uses Windows Media Foundation, so the command line tool decodes only WAV on Linux/macOS.
+
+## Roadmap
+
+- Live accompaniment: harmony, melody, extra instruments, percussion and improvisation played along with the mix
+  from an (extended) General MIDI SF2 soundfont, driven by the song map's chords, sections and beat grid,
+  rendered in-process with MeltySynth and locked to the mix's master tempo.

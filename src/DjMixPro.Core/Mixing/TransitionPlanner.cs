@@ -172,7 +172,9 @@ public static class TransitionPlanner
         {
             // Classic DJ blend: A's outro plays under B's intro, and B's first verse/drop lands as A ends.
             endBar = Math.Min(endBar, outro.EndMeasure);
-            int len = Math.Clamp(outro.EndMeasure - outro.StartMeasure, 4, Math.Max(bars, 16));
+            int len = s.BlendBars <= 2
+                ? bars // a 1 or 2 bar blend was asked for: land it at the end of the outro, don't stretch it over the outro
+                : Math.Clamp(outro.EndMeasure - outro.StartMeasure, 4, Math.Max(bars, 16));
             if (intro != null && intro.Measures >= 4) len = Math.Min(len, intro.Measures);
             if (style == TransitionStyle.ShortBlend) len = Math.Min(len, bars);
             bars = Math.Min(len, Math.Max(1, endBar - a.MixInBar));
@@ -213,7 +215,7 @@ public static class TransitionPlanner
         string desc = style switch
         {
             TransitionStyle.QuickFade => $"Quick fade ({a.Bpm:0.#} -> {b.Bpm:0.#} BPM is too far to beat-match), {keyText}",
-            _ => $"{StyleName(style)} over {bars} bars: tempo {a.Bpm:0.#} -> {meet:0.#} BPM over {xStart - rampStart:0}s before the next song comes in at its own tempo, " +
+            _ => $"{StyleName(style)} over {bars} bar{(bars == 1 ? "" : "s")}: tempo {a.Bpm:0.#} -> {meet:0.#} BPM over {xStart - rampStart:0}s before the next song comes in at its own tempo, " +
                  $"{a.Camelot} -> {b.Camelot} ({keyText}).{structure}",
         };
 

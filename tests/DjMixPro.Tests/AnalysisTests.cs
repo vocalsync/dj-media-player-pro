@@ -71,6 +71,21 @@ public class AnalysisTests
         Assert.NotEqual(TransitionStyle.QuickFade, p.Style);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ShortBlendsStayShort(int bars)
+    {
+        var an = new TrackAnalyzer();
+        var a = an.Analyze(DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = 124, Key = 21, Form = DemoTrackGenerator.PopForm }));
+        var b = an.Analyze(DemoTrackGenerator.Generate(new DemoTrackGenerator.Options { Bpm = 125, Key = 16, Form = DemoTrackGenerator.PopForm, Seed = 2 }));
+        var p = TransitionPlanner.Plan(a, b, new MixSettings { BlendBars = bars, HarmonicBlendBars = bars, ClashBlendBars = bars });
+        _out.WriteLine(p.Description);
+        Assert.Equal(bars, p.Bars);
+        Assert.InRange(p.XfadeEndA - p.XfadeStartA, bars * 4 * a.BeatPeriod - 0.01, bars * 4 * a.BeatPeriod + 0.01);
+        Assert.InRange(p.MasterBpmAt(p.XfadeStartA), 124.99, 125.01); // ramp done before B comes in
+    }
+
     [Fact]
     public void CamelotWheel()
     {

@@ -44,7 +44,10 @@
                   ValueChanged="OnSettingsChanged" IsSnapToTickEnabled="True" TickFrequency="1"/>
           <TextBlock x:Name="TempoText" Text="±12%" Width="36" VerticalAlignment="Center"/>
           <TextBlock Text="Blend" VerticalAlignment="Center" Foreground="{StaticResource Muted}" Margin="8,0,4,0"/>
-          <ComboBox x:Name="BlendCombo" Width="80" SelectedIndex="1" SelectionChanged="OnSettingsChanged" VerticalAlignment="Center">
+          <ComboBox x:Name="BlendCombo" Width="80" SelectedIndex="3" SelectionChanged="OnSettingsChanged" VerticalAlignment="Center"
+                    ToolTip="How long both songs overlap. 1 and 2 bars are quick cuts on the downbeat; longer blends let the songs play together.">
+            <ComboBoxItem Content="1 bar"/>
+            <ComboBoxItem Content="2 bars"/>
             <ComboBoxItem Content="4 bars"/>
             <ComboBoxItem Content="8 bars"/>
             <ComboBoxItem Content="16 bars"/>

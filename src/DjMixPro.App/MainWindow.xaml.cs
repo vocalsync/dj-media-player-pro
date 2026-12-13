@@ -301,8 +301,9 @@ public partial class MainWindow : Window
         _settings.RampSeconds = RampSlider.Value;
         _settings.MaxTempoChange = TempoSlider.Value / 100;
         _settings.RemixLayers = RemixCheck.IsChecked == true;
-        _settings.BlendBars = BlendCombo.SelectedIndex switch { 0 => 4, 2 => 16, 3 => 32, _ => 8 };
-        _settings.HarmonicBlendBars = Math.Max(_settings.BlendBars, _settings.BlendBars * 2);
+        _settings.BlendBars = BlendCombo.SelectedIndex switch { 0 => 1, 1 => 2, 2 => 4, 4 => 16, 5 => 32, _ => 8 };
+        // short blends are a deliberate choice: keep them short even when the keys fit
+        _settings.HarmonicBlendBars = _settings.BlendBars <= 2 ? _settings.BlendBars : _settings.BlendBars * 2;
         _settings.ClashBlendBars = Math.Min(4, _settings.BlendBars);
         RampText.Text = $"{RampSlider.Value:0} s";
         TempoText.Text = $"±{TempoSlider.Value:0}%";

@@ -5,7 +5,7 @@ namespace DjMixPro.Core.Analysis;
 /// <summary>Everything the auto-DJ knows about a track. Times are in seconds of the original audio.</summary>
 public sealed class TrackAnalysis
 {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
     public int Version { get; set; } = CurrentVersion;
     /// <summary>The music file this song map describes.</summary>
     public string? SourceFile { get; set; }
@@ -21,6 +21,14 @@ public sealed class TrackAnalysis
     public double HalfTimeRatio { get; set; } = 1;
     /// <summary>True when the user set this tempo by hand (halved or doubled).</summary>
     public bool BpmOverridden { get; set; }
+    /// <summary>The song's groove: average accent on each 16th step of a bar (0..1, loudest = 1).</summary>
+    public double[] Groove { get; set; } = Array.Empty<double>();
+    /// <summary>Accent of kick and bass on each 16th step (0..1).</summary>
+    public double[] BassGroove { get; set; } = Array.Empty<double>();
+    /// <summary>0 = straight 8ths, 1 = full triplet swing.</summary>
+    public double Swing { get; set; }
+    /// <summary>True when a lead melody (voice or instrument) was heard.</summary>
+    public bool HasMelody { get; set; }
 
     public int Key { get; set; } = -1;
     public double KeyConfidence { get; set; }

@@ -86,6 +86,10 @@ public sealed class TrackAnalyzer
         BarFeatures(a, frameEnergy, frameLow);
         DetectRingOut(a, full, frameEnergy);
         StructureAnalyzer.Analyze(a, chroma, KeyDetector.FrameSeconds, KeyDetector.FrameOffsetSeconds, midSpec, Fps);
+        ct.ThrowIfCancellationRequested();
+        SongListener.Listen(a, x, Sr, full, low, frameEnergy,
+            f => (f * Hop + OnsetLatencySamples) / Sr,
+            t => (t * Sr - OnsetLatencySamples) / Hop);
         return a;
     }
 

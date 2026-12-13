@@ -192,10 +192,14 @@ public sealed class PlayAlongEngine
 
     private void ScheduleSteps(TrackAnalysis song, string? songId, double beatStart, double beatEnd, double bpm, int n)
     {
-        long k0 = (long)Math.Floor(beatStart * 4) + 1, k1 = (long)Math.Floor(beatEnd * 4);
+        // swing: off-beat 8ths (and the 16ths around them) sit late, like the band's
+        double sw = Math.Clamp(song.Swing, 0, 1);
+        long k0 = (long)Math.Floor(beatStart * 4), k1 = (long)Math.Floor(beatEnd * 4);
         for (long k = k0; k <= k1; k++)
         {
-            double beat = k / 4.0;
+            int sub = (int)(((k % 4) + 4) % 4);
+            double beat = k / 4.0 + sw * (sub == 2 ? 1.0 / 6 : sub == 0 ? 0 : 1.0 / 12);
+            if (beat <= beatStart || beat > beatEnd) continue;
             int offset = (int)Math.Clamp((beat - beatStart) / (beatEnd - beatStart) * n, 0, n - 1);
             long rel = k - 4L * song.DownbeatOffset;
             int bar = (int)Math.Floor(rel / 16.0);

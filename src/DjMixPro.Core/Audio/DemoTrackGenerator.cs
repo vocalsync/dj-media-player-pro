@@ -32,6 +32,12 @@ public static class DemoTrackGenerator
         /// snare on 2 and 4, straight 8th-note hats, bass on the kicks. Used to test half/double tempo detection.
         /// </summary>
         public bool HipHop { get; init; }
+        /// <summary>Bars where the band hits the chord on the one and holds it for the rest of the bar (no drums).</summary>
+        public int[] HoldBars { get; init; } = Array.Empty<int>();
+        /// <summary>Bars where the band stops dead (silence).</summary>
+        public int[] StopBars { get; init; } = Array.Empty<int>();
+        /// <summary>Level of the chorus lead melody.</summary>
+        public double LeadLevel { get; init; } = 0.07;
     }
 
     public static readonly (string label, int bars)[] PopForm =
@@ -79,10 +85,13 @@ public static class DemoTrackGenerator
             bool drumsOnly = label is "intro" or "outro";
             bool chorus = label == "chorus";
             bool noKick = label == "breakdown";
+            if (o.StopBars.Contains(bar)) continue;
+            bool hold = o.HoldBars.Contains(bar);
+            bool held = hold && inBar > 0; // the band lets the chord ring: no drums, bass or lead
 
             // kick
-            float kAmp = noKick ? 0f : (inBar == 0 ? 0.9f : 0.7f) * (chorus ? 1.1f : label == "verse" ? 0.8f : 1f);
-            if (o.HipHop && inBar % 2 == 1)
+            float kAmp = noKick || held ? 0f : (inBar == 0 ? 0.9f : 0.7f) * (chorus ? 1.1f : label == "verse" ? 0.8f : 1f);
+            if (o.HipHop && inBar % 2 == 1 && !held)
             {
                 // snare on the backbeat: body tone + noise burst
                 float sPrev = 0;
@@ -128,7 +137,7 @@ public static class DemoTrackGenerator
                 }
             // off-beat hat (hip-hop: straight 8ths, on and off the beat)
             int h0 = (int)((t0 + beat / 2) * sr);
-            foreach (int hs in o.HipHop ? new[] { s0, h0 } : new[] { h0 })
+            foreach (int hs in held ? Array.Empty<int>() : o.HipHop ? new[] { s0, h0 } : new[] { h0 })
             {
                 float prev = 0;
                 for (int i = 0; i < (int)(0.05 * sr) && hs + i < len; i++)
@@ -146,7 +155,7 @@ public static class DemoTrackGenerator
             var (rootOff, chordMinor) = p[bar % 4];
             int chordRoot = tonic + rootOff;
             // chorus: bright lead an octave up playing the chord tones as arpeggio
-            if (chorus)
+            if (chorus && !held)
             {
                 int[] arp = { 0, chordMinor ? 3 : 4, 7, 12 };
                 double lf = MidiHz(72 + ((chordRoot % 12) + 12) % 12 + arp[inBar]);
@@ -154,12 +163,13 @@ public static class DemoTrackGenerator
                 {
                     double t = (double)i / sr;
                     double env = Math.Min(1, t * 100) * Math.Exp(-t * 3);
-                    float v = 0.07f * (float)(env * (Math.Sin(2 * Math.PI * lf * t) + 0.5 * Math.Sin(4 * Math.PI * lf * t) + 0.3 * Math.Sin(6 * Math.PI * lf * t)));
+                    float v = (float)o.LeadLevel * (float)(env * (Math.Sin(2 * Math.PI * lf * t) + 0.5 * Math.Sin(4 * Math.PI * lf * t) + 0.3 * Math.Sin(6 * Math.PI * lf * t)));
                     L[s0 + i] += v * 0.9f; R[s0 + i] += v;
                 }
             }
             if (label == "breakdown") goto chords;
             if (o.HipHop && inBar % 2 == 1) goto chords;
+            if (held) goto chords;
             // bass on the off-beats (root, octave 2); hip-hop: on the kicks
             if (o.HipHop) h0 = s0;
             double bf = MidiHz(36 + ((chordRoot % 12) + 12) % 12);
@@ -182,7 +192,10 @@ public static class DemoTrackGenerator
                 {
                     double t = (double)s / sr;
                     double local = (double)(s - s0) / sr;
-                    double env = Math.Min(1, local * 40) * (0.8 + 0.2 * Math.Exp(-local * 6));
+                    double barLocal = (s - (int)Math.Round((o.LeadIn + bar * 4 * beat) * sr)) / (double)sr;
+                    double env = hold
+                        ? (inBar == 0 ? Math.Min(1, local * 40) : 1) * Math.Exp(-(s - (int)Math.Round((o.LeadIn + bar * 4 * beat) * sr)) / (double)sr * 0.4)
+                        : Math.Min(1, local * 40) * (0.8 + 0.2 * Math.Exp(-local * 6));
                     float v = padAmp * (float)(env * (Math.Sin(2 * Math.PI * f * t) + 0.4 * Math.Sin(4 * Math.PI * f * t) + 0.2 * Math.Sin(6 * Math.PI * f * t)));
                     L[s] += v * (ni == 1 ? 0.8f : 1f); R[s] += v * (ni == 2 ? 0.8f : 1f);
                 }

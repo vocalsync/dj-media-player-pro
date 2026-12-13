@@ -21,6 +21,13 @@ public sealed class Measure
     public double Energy { get; set; }
     /// <summary>Share of energy below ~200 Hz (kick and bass).</summary>
     public double Bass { get; set; }
+    /// <summary>
+    /// What the band does on each 16th step: X = hit (drums + new notes), n = new notes, x = drum accent,
+    /// - = held (sound continues, nothing new), . = silent (a stop).
+    /// </summary>
+    public string Feel { get; set; } = "";
+    /// <summary>MIDI note of the melody starting on each 16th step (-1 = none).</summary>
+    public int[] Melody { get; set; } = Array.Empty<int>();
 }
 
 /// <summary>A labelled section of the song.</summary>
